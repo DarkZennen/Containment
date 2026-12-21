@@ -1,6 +1,10 @@
-# Containment
+<p align="center">
+  <img src="docs/logo.png" alt="Containment logo" width="128">
+</p>
 
-**The Linux mod manager for everything Abiotic Factor's in-game mod browser can't load.**
+<h1 align="center">Containment</h1>
+
+<p align="center"><b>The Linux mod manager for everything Abiotic Factor's in-game mod browser can't load.</b></p>
 
 UE4SS and Nexus mods, one-click Proton setup, profiles, a crash finder and world backups, in a single AppImage.
 
