@@ -84,6 +84,7 @@ def _new_id(start: float, taken) -> str:
 
 class Tracker:
     def __init__(self, m: Manager):
+        self._rechecked: set[str] = set()
         self.m = m
         self.file = m.data / "sessions.json"
         self.sessions: list[Session] = []
@@ -224,6 +225,19 @@ class Tracker:
         if s.result != "crashed":
             return out
         blob = (s.reason + "\n" + "\n".join(s.callstack)).lower()
+        # A game file named in the crash: which mods carry it?
+        assets = crash_assets(s.reason)
+        if assets and self.m.game:
+            for x in s.mods:
+                hit = carries(self.m.game, x["files"], assets)
+                if hit:
+                    out.append(f"{x['name']}: contains {hit}, the game file named in the crash. A mod made for an "
+                               "older version of the game often crashes this way.")
+                    ids.append(x["id"])
+        if not ids and re.search(r"ObjectSerializationError|Bad name index|Bad export index|serial size mismatch",
+                                 s.reason, re.I):
+            out.append("This error usually comes from a pak mod made for an older version of Abiotic Factor. "
+                       "Check which pak mods haven't been updated since the last game update.")
         for x in s.mods:
             names = {Path(d).name for d in x["dirs"]}
             names |= {Path(f).stem for f in x["files"] if Path(f).suffix.lower() in (".dll", ".pak")}
@@ -268,6 +282,12 @@ class Tracker:
 
     # ---- reports
     def describe(self, s: Session) -> str:
+        if s.result == "crashed" and s.id not in self._rechecked:  # newer checks may name a mod now
+            self._rechecked.add(s.id)
+            try:
+                s.suspects = self.suspects(s)
+            except OSError:
+                pass
         t = time.strftime("%a %b %d, %I:%M %p", time.localtime(s.start))
         mins = max(0, int((s.end or time.time()) - s.start) // 60)
         lines = [f"{s.title} · {t} · {mins} min", ""]
@@ -281,7 +301,8 @@ class Tracker:
         if s.suspects:
             lines += ["Likely causes"] + [f"  • {x}" for x in s.suspects] + [""]
         elif s.result == "crashed":
-            lines += ["No mod was named in the crash. Try switching off mods in halves to narrow it down.", ""]
+            lines += ["No mod was named in the crash. “Find the crashing mod” below narrows it down in a few test "
+                      "runs.", ""]
         if s.callstack:
             lines += ["Call stack"] + ["  " + x for x in s.callstack[:15]] + [""]
         if s.ue4ss_errors:
@@ -345,3 +366,37 @@ class Tracker:
                 add_text(z, f"proton/steam-{APP_ID}.log", pl, 8_000_000)
         log.info("Saved crash report %s", dest)
         return dest
+
+
+PAK_FILES = (".pak", ".utoc", ".ucas")
+
+
+def crash_assets(reason: str) -> list[str]:
+    """Game asset names in a crash message, like NPC_Boxy from /Game/.../NPC_Boxy.NPC_Boxy_C."""
+    out = []
+    for path in re.findall(r"/Game/[\w/.\-]+", reason):
+        leaf = path.rstrip("/.").rsplit("/", 1)[-1].split(".", 1)[0]
+        if len(leaf) >= 5 and leaf.lower() not in (n.lower() for n in out):
+            out.append(leaf)
+    return out[:4]
+
+
+def carries(game: Path, files: list[str], assets: list[str], limit: int = 2 << 30) -> str:
+    """The first of `assets` that appears inside the mod's pak files, or ""."""
+    wants = [(a, a.lower().encode()) for a in assets]
+    for rel in files:
+        p = game / rel
+        if p.suffix.lower() not in PAK_FILES or not p.is_file() or p.stat().st_size > limit:
+            continue
+        try:
+            with open(p, "rb") as f:
+                tail = b""
+                while chunk := f.read(8 << 20):
+                    buf = (tail + chunk).lower()
+                    for a, w in wants:
+                        if w in buf:
+                            return a
+                    tail = buf[-256:]
+        except OSError:
+            continue
+    return ""

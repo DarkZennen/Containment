@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.2
+- **Crash reports name the mod behind a broken game file.** When a crash names a game file (like `NPC_Boxy`), Containment checks which of your pak mods contain it and lists them as likely causes. Older crash reports are rechecked when you open them.
+- Crashes that usually come from pak mods made for an older game version now say so, even when no mod contains the file.
+- The game sessions list no longer cuts off each entry's second line.
+
 ## 0.5.1
 - **Updates inside the app.** Containment checks GitHub when it starts and shows a banner when a new version is out. Read what changed, then update with one click; the new version starts when you restart.
 - **What's new** window after each update, and any time from **More → What's new**.

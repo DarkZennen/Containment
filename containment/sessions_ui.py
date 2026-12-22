@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPlainTextEdit,
                                QPushButton, QSplitter, QVBoxLayout, QWidget, QDialog)
 
@@ -82,7 +82,8 @@ class SessionsDialog(QDialog):
             t = QLabel(f"<b>{when}</b><br><span style='color:{DIM}'>{s.title} · {len(s.mods)} mods</span>")
             h.addWidget(dot, 0, Qt.AlignTop)
             h.addWidget(t, 1)
-            it.setSizeHint(lab.sizeHint())
+            hint = lab.sizeHint()
+            it.setSizeHint(QSize(hint.width(), hint.height() + 14))  # room for the list's own padding
             self.list.setItemWidget(it, lab)
             if s.id == select:
                 self.list.setCurrentItem(it)

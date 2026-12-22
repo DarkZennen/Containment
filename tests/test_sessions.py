@@ -68,3 +68,26 @@ def test_proton(env):
     cfg = env.home / ".local/share/Steam/config/config.vdf"
     cfg.write_text('"InstallConfigStore"\n{\n"Software"\n{\n"Valve"\n{\n"Steam"\n{\n"CompatToolMapping"\n{\n"427410"\n{\n"name" "GE-Proton10-25"\n}\n}\n}\n}\n}\n}\n')
     assert SS.proton_version(env.home) == "GE-Proton10-25"
+
+
+REASON = ("Fatal error: [File:C:\\BuildAgent\\work\\ABFStaging\\Project\\Engine\\Source\\Runtime\\CoreUObject\\Private\\"
+          "Serialization\\AsyncLoading2.cpp] [Line: 1903] ObjectSerializationError: /Game/Blueprints/Characters/NPCs/"
+          "NPC_Boxy (0x65F83B0E18CBFEC7) /Game/Blueprints/Characters/NPCs/NPC_Boxy.Default__NPC_Boxy_C: Bad name index "
+          "1275134213/354.")
+
+
+def test_crash_names_mod_carrying_asset(env):
+    assert SS.crash_assets(REASON) == ["NPC_Boxy"]
+    paks = env.g / "Content/Paks/~mods"; paks.mkdir(parents=True)
+    (paks / "BoxyTweaks_P.utoc").write_bytes(b"\0" * 9_000_000 + b"Blueprints\0NPC_Boxy.uasset\0")  # past the first chunk
+    (paks / "BoxyTweaks_P.pak").write_bytes(b"p" * 400)
+    (paks / "Other_P.utoc").write_bytes(b"\0NPC_Leyak.uasset\0")
+    t = Tracker(env.m)
+    s = SS.Session(id="x", start=time.time() - 60, result="crashed", reason=REASON, mods=[
+        {"id": "a", "name": "Boxy Tweaks", "files": ["Content/Paks/~mods/BoxyTweaks_P.utoc", "Content/Paks/~mods/BoxyTweaks_P.pak"],
+         "dirs": [], "version": "", "file_id": None},
+        {"id": "b", "name": "Other", "files": ["Content/Paks/~mods/Other_P.utoc"], "dirs": [], "version": "", "file_id": None}])
+    sus = t.suspects(s)
+    assert any(x.startswith("Boxy Tweaks: contains NPC_Boxy") for x in sus) and s.suspect_ids == ["a"]
+    s.mods = s.mods[1:]
+    assert any("older version of Abiotic Factor" in x for x in t.suspects(s))
