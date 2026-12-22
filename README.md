@@ -69,7 +69,8 @@ Screenshots use a demo setup with example mod names.
 
 ## Install
 
-1. Download `Containment-x86_64.AppImage` from [Releases](../../releases).
+1. Download [`Containment-x86_64.AppImage`](https://github.com/DarkZennen/containment/raw/releases/Containment-x86_64.AppImage)
+   (always the newest version).
 2. `chmod +x Containment-x86_64.AppImage`, then run it. [Gear Lever](https://flathub.org/apps/it.mijorus.gearlever)
    is an easy way to add it to your app menu and keep it updated.
 3. Work left to right along the three status boxes at the top: game found, UE4SS installed, Proton launch option set.
@@ -77,6 +78,16 @@ Screenshots use a demo setup with example mod names.
 
 Needs x86_64 Linux with glibc 2.34 or newer (Bazzite, Fedora 35+, Ubuntu 22.04+, Arch and others). Works with
 native and Flatpak Steam and finds Steam libraries on any drive.
+
+## Updates
+
+Containment checks for a new version when it starts and shows a banner when one is out. **Update** shows what's
+changed and installs it in place; it starts the next time you open Containment, or right away with **Restart now**.
+The previous version is kept beside it as `.previous`. **More → What's new** shows the changelog any time, and
+automatic checks can be turned off in the update window.
+
+Builds are published on the [`releases`](../../tree/releases) branch. The full history is in
+[CHANGELOG.md](containment/CHANGELOG.md).
 
 ## Nexus
 

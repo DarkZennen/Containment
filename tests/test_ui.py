@@ -1,5 +1,6 @@
 """Opens the windows offscreen with real data, so UI code paths run in tests."""
 import os
+import time
 import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 QtW = pytest.importorskip("PySide6.QtWidgets")
@@ -64,4 +65,25 @@ def test_new_windows(env, app, monkeypatch, tmp_path):
     env.m.extra["game_build"] = "1"
     (env.g.parents[2] / "appmanifest_427410.acf").write_text('"AppState"\n{\n"installdir" "AbioticFactor"\n"buildid" "2"\n"LastUpdated" "1766000000"\n}')
     w.refresh(); assert w.gb.isVisibleTo(w) and "updated" in w.gb_text.text(); w.ack_build(); assert not w.gb.isVisibleTo(w)
+    w.close()
+
+def test_app_update_ui(env, app, monkeypatch, tmp_path):
+    from containment.ui import Window
+    from containment import updater, update_ui
+    monkeypatch.setattr(updater, "check", lambda: updater.Release("99.0.0", "- **New** thing", updater.ASSET, 5_000_000, ""))
+    env.m.extra["seen_version"] = "0.4.2"
+    w = Window(env.m); w.show()
+    for _ in range(40): app.processEvents(); time.sleep(0.1)
+    assert env.m.extra["seen_version"] != "0.4.2"
+    shown = [x for x in app.topLevelWidgets() if type(x).__name__ == "WhatsNewDialog" and x.isVisible()]
+    assert shown, "What's new should open after an update"
+    [x.close() for x in shown]
+    w.app_update_check(False)
+    for _ in range(20): app.processEvents(); time.sleep(0.05)
+    assert w.ub.isVisibleTo(w) and "99.0.0" in w.ub_text.text()
+    d = update_ui.UpdateDialog(w, w.app_rel); d.show(); app.processEvents()
+    assert "New" in d.findChild(QtW.QTextBrowser).toPlainText()
+    d.skip_version(); assert env.m.extra["update_skip"] == "99.0.0" and not w.ub.isVisibleTo(w)
+    wn = update_ui.WhatsNewDialog(w, "0.4.2"); txt = wn.findChild(QtW.QTextBrowser).toPlainText()
+    assert "0.5.0" in txt and "0.4.1" not in txt
     w.close()

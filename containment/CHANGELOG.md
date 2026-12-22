@@ -1,0 +1,40 @@
+# Changelog
+
+## 0.5.1
+- **Updates inside the app.** Containment checks GitHub when it starts and shows a banner when a new version is out. Read what changed, then update with one click; the new version starts when you restart.
+- **What's new** window after each update, and any time from **More → What's new**.
+- **Check for Containment updates** in the More menu, with an option to skip a version or turn automatic checks off.
+- The selected row in lists (like World backups) is readable again.
+
+## 0.5.0
+- **Profiles** that work like Mod Organizer 2: mods are shared, and each profile has its own mods switched on and its own mod settings. A profile can also keep its own game settings and its own worlds.
+- **Share a mod list** as a file friends can import, or as a list with Nexus links for Discord.
+- **Config editor** for game settings, world settings, UE4SS settings and each mod's config, with a form for INI files and undo.
+- **World backups** before you play whenever your mods changed, with one-click restore.
+- **Dedicated server sync** to a server folder or network share.
+- **Find the crashing mod** by switching half the suspects off each round.
+- **Game update warning** after Steam updates Abiotic Factor.
+- **Link to Nexus** for mods added from a file, so they get update checks.
+
+## 0.4.2
+- Understands Nexus's newer download file names, so update checks match the right file.
+- Asks before quitting while Nexus downloads are still going, and cleans up unfinished ones.
+- Faster refreshes, fewer false "update available" results, and UE4SS can be removed while mods are paused.
+
+## 0.4.1
+- New logo with a transparent background.
+
+## 0.4.0
+- **Logging and crash reports**: every game session is tracked, and crashes are collected with the UE4SS log, game log and the mods most likely to blame.
+
+## 0.3.1
+- New test-tube logo that bubbles when you hover over it.
+
+## 0.3.0
+- **Finds mods you installed by hand**, checks they're set up right, and takes them over.
+
+## 0.2.3 and earlier
+- Browse, download and update Nexus mods inside the app.
+- Nexus "Mod manager download" links open in Containment, including on KDE.
+- Mods downloaded in any archive format are recognised, whatever the file is called.
+- Installs UE4SS, sets the Proton launch option, and switches mods on and off without losing their settings.

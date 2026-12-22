@@ -19,7 +19,8 @@ from PySide6.QtWidgets import (QApplication, QSizePolicy, QDialog, QFileDialog, 
 from . import __version__, logo, nexus, steam
 from .browse import AccountDialog, BrowsePage
 from .review import ReviewDialog
-from . import backups, bisect, profiles, share
+from . import backups, bisect, profiles, share, updater
+from .update_ui import UpdateDialog, WhatsNewDialog
 from .features_ui import BackupsDialog, ConfigDialog, ImportDialog, LinkDialog, ServersDialog
 from .sessions import Tracker
 from .sessions_ui import SessionsDialog
@@ -193,7 +194,8 @@ class Window(QWidget):
                           ("Open Paks folder", lambda: self.open_dir("Content", "Paks")),
                           ("Open mod library", lambda: open_external(str(self.m.library))),
                           (None, None), ("Install UE4SS from a file…", self.ue4ss_file), ("Remove UE4SS…", self.ue4ss_remove),
-                          (None, None), ("About", self.about)):
+                          (None, None), ("What's new", self.whats_new),
+                          ("Check for Containment updates…", lambda: self.app_update_check(True)), ("About", self.about)):
             menu.addAction(label, fn) if label else menu.addSeparator()
         more.setMenu(menu)
         top.addWidget(mark)
@@ -295,6 +297,24 @@ class Window(QWidget):
         self.crash.hide()
         self.crash_id = ""
         lv.addWidget(self.crash)
+        self.ub = QFrame()
+        self.ub.setObjectName("panel")
+        self.ub.setStyleSheet(f"QFrame#panel {{ border-color:{GREEN}; }}")
+        uh = QHBoxLayout(self.ub)
+        uh.setContentsMargins(14, 9, 10, 9)
+        self.ub_text = QLabel()
+        self.ub_text.setWordWrap(True)
+        u1, u2, u3 = QPushButton("Later"), QPushButton("What's new"), QPushButton("Update")
+        u3.setObjectName("primary")
+        u1.clicked.connect(self.hide_update_banner)
+        u2.clicked.connect(self.show_update)
+        u3.clicked.connect(self.show_update)
+        self.ub_go = u3
+        uh.addWidget(self.ub_text, 1)
+        for b in (u1, u2, u3):
+            uh.addWidget(b)
+        self.ub.hide()
+        lv.addWidget(self.ub)
         self.gb = QFrame()
         self.gb.setObjectName("panel")
         self.gb.setStyleSheet(f"QFrame#panel {{ border-color:{AMBER}; }}")
@@ -434,6 +454,87 @@ class Window(QWidget):
         self.update_crash()
         if time.time() - self.nx.checked > 6 * 3600:
             QTimer.singleShot(1500, lambda: self.check_updates(False))
+        # Containment's own updates: checked shortly after start, then twice a day.
+        self.updating, self.app_rel, self.app_installed = False, None, None
+        QTimer.singleShot(3000, lambda: self.app_update_check(False))
+        self.app_timer = QTimer(self, interval=12 * 3600 * 1000, timeout=lambda: self.app_update_check(False))
+        self.app_timer.start()
+        if (img := updater.running_appimage()):
+            img.with_name(img.name + ".update-download").unlink(missing_ok=True)
+        seen = mgr.extra.get("seen_version", "")
+        if seen != __version__:
+            mgr.extra["seen_version"] = __version__
+            mgr.save()
+            if seen and updater.is_newer(__version__, seen):  # just updated: show what changed
+                QTimer.singleShot(900, lambda: WhatsNewDialog(self, seen).open())
+
+    # ---- Containment's own updates
+    def app_update_check(self, manual: bool):
+        if not manual and not self.m.extra.get("update_checks", True):
+            return
+        if self.app_installed:
+            return self.show_update() if manual else None
+
+        def ok(rel):
+            if rel is None:
+                if manual:
+                    self.say(f"Containment {__version__} is the newest version.")
+                return
+            self.app_rel = rel
+            if manual:
+                return self.show_update()
+            if self.m.extra.get("update_skip") == rel.version:
+                return
+            self.ub_text.setText(f"<b>Containment {rel.version} is available.</b> You have {__version__}.")
+            self.ub_go.setText("Update" if updater.running_appimage() else "Download")
+            self.ub.show()
+            QTimer.singleShot(0, self.fit_banners)
+
+        def bad(e):
+            log.info("Update check: %s", e)
+            if manual:
+                self.error(e)
+        if manual:
+            self.say("Checking GitHub for a newer Containment…")
+        self.background(lambda _p: updater.check(), ok, bad)
+
+    def show_update(self):
+        if self.app_installed:
+            rel, path = self.app_installed
+            if self.ask("Restart Containment", f"Containment {rel.version} is installed. Restart now to start "
+                        "using it?", "Restart now"):
+                self.restart_into(path)
+            return
+        if self.app_rel:
+            UpdateDialog(self, self.app_rel).exec()
+
+    def hide_update_banner(self):
+        self.ub.hide()
+
+    def update_ready(self, rel, path):
+        self.app_installed = (rel, path)
+        self.ub_text.setText(f"<b>Containment {rel.version} is installed.</b> Restart to start using it.")
+        self.ub_go.setText("Restart now")
+        self.ub.show()
+        log.info("Updated Containment to %s at %s", rel.version, path)
+
+    def restart_into(self, path):
+        if self.busy or self.active_dl is not None or self.queue:
+            return self.error("Wait for the current download or change to finish, then restart.")
+        srv = getattr(self, "_server", None)
+        if srv:  # let the new copy take over single-instance handling
+            srv[1].setEnabled(False)
+            srv[0].close()
+            Path(_socket_path()).unlink(missing_ok=True)
+        try:
+            subprocess.Popen([str(path)], env=clean_env(), cwd=str(Path.home()), start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as e:
+            return self.error(f"Couldn't start the new version ({e}). Open Containment again yourself.")
+        QApplication.quit()
+
+    def whats_new(self):
+        WhatsNewDialog(self).exec()
 
     # ---- helpers
     def say(self, t):
@@ -1122,7 +1223,7 @@ class Window(QWidget):
 
     def fit_banners(self):
         # Wrapped labels in banners don't always get their full height from Qt; give it to them.
-        for lab in (self.bis_text, self.gb_text):
+        for lab in (self.bis_text, self.gb_text, self.ub_text):
             if lab.isVisibleTo(self) and lab.width() > 50:
                 lab.setMinimumHeight(lab.heightForWidth(lab.width()))
 
@@ -1373,6 +1474,10 @@ class Window(QWidget):
     def closeEvent(self, e):
         if self.busy:
             self.say("Finishing the current change first…")
+            e.ignore()
+            return
+        if self.updating and not self.ask("Update in progress", "Containment is still downloading its update. "
+                                          "Quit anyway? You can update again next time.", "Quit"):
             e.ignore()
             return
         pending = (self.active_dl is not None) + len(self.queue) + len(self.imports)
