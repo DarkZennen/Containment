@@ -1,0 +1,37 @@
+# Turns each build pushed to this branch into a GitHub Release, so the
+# repo's Releases box shows the newest version.
+name: Publish release
+on:
+  push:
+    branches: [releases]
+    paths: [latest.json, .github/workflows/release.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create the release for latest.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          v=$(jq -r .version latest.json)
+          file=$(jq -r .file latest.json)
+          want=$(jq -r .sha256 latest.json)
+          got=$(sha256sum "$file" | cut -d' ' -f1)
+          [ "$got" = "$want" ] || { echo "Checksum mismatch for $file"; exit 1; }
+          if gh release view "v$v" >/dev/null 2>&1; then
+            echo "v$v already has a release"; exit 0
+          fi
+          {
+            jq -r .notes latest.json
+            echo
+            echo "**Made by AI:** Containment's code is written by Claude, Anthropic's AI. Idea, design and testing by DarkZennen."
+            echo
+            echo "Already using Containment? It updates itself: look for the banner, or More → Check for Containment updates."
+          } > notes.md
+          gh release create "v$v" "$file" --title "Containment $v" --notes-file notes.md \
+            --target "$(jq -r '.commit // "main"' latest.json)" --latest

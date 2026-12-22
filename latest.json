@@ -1,0 +1,8 @@
+{
+  "version": "0.5.4",
+  "notes": "- **Mods link to Nexus by themselves.** Mods added from the game folder or a file are looked up on Nexus once, and linked when exactly one Nexus mod matches the name, so they get update checks without any setup. Containment picks the file you most likely have, so an older copy still shows its update.\n- **Browse links what you already have.** Opening the Nexus page of a mod you already have now links it straight away instead of asking you to search for it again. If it's the wrong mod, **Not the same mod** undoes it.\n- Fixed: after linking a mod, Browse Nexus kept saying you might already have it.\n- **Change Nexus link** under Installed, for fixing a link that points at the wrong page.",
+  "file": "Containment-x86_64.AppImage",
+  "size": 72743416,
+  "sha256": "ea790d6bcd4d48d73272ca35a9e1e370141bfb9e08073ddf311b18c7545e2c60",
+  "commit": "d3449483d47c2aa89e3c5f0cd6ae8c8811b6d434"
+}
