@@ -4,7 +4,6 @@
 - **Updates inside the app.** Containment checks GitHub when it starts and shows a banner when a new version is out. Read what changed, then update with one click; the new version starts when you restart.
 - **What's new** window after each update, and any time from **More → What's new**.
 - **Check for Containment updates** in the More menu, with an option to skip a version or turn automatic checks off.
-- The selected row in lists (like World backups) is readable again.
 
 ## 0.5.0
 - **Profiles** that work like Mod Organizer 2: mods are shared, and each profile has its own mods switched on and its own mod settings. A profile can also keep its own game settings and its own worlds.
