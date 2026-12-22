@@ -91,6 +91,7 @@ class Thumbs(QObject):
 class BrowsePage(QWidget):
     def __init__(self, win):
         super().__init__()
+        self.linked = {}  # Nexus mod id -> mod linked automatically while looking at its page
         self.win, self.nx = win, win.nx
         self.thumbs = Thumbs(self)
         self.items: list[dict] = []
@@ -311,18 +312,21 @@ class BrowsePage(QWidget):
 
         twin = same_mod(m["name"], self.win.m.mods) if not any(
             x.nexus_id == str(m["modId"]) for x in self.win.m.mods) else None
-        if twin:
+        if twin and (f := guess_file(twin, files)):
+            self.win.link_to(twin, m, f, quiet=True)
+            self.linked[m["modId"]] = twin
+        if (mine := self.linked.get(m["modId"])) and mine.nexus_id == str(m["modId"]):
             box = QFrame()
             box.setObjectName("panel")
             bh = QHBoxLayout(box)
             bh.setContentsMargins(12, 8, 8, 8)
-            note = QLabel(f"You may already have this: <b>{escape(twin.name)}</b>, added from {escape(twin.source)}. "
-                          "Link it to this page to get update checks instead of installing a second copy.")
+            note = QLabel(f"You already had this as <b>{escape(mine.name)}</b>, so Containment linked it to this "
+                          "page. It now gets update checks here, and you don't need a second copy.")
             note.setWordWrap(True)
-            link = QPushButton("Link it…")
-            link.clicked.connect(lambda: self.win.link(twin))
+            undo = QPushButton("Not the same mod")
+            undo.clicked.connect(lambda: (self.linked.pop(m["modId"], None), self.win.unlink(mine)))
             bh.addWidget(note, 1)
-            bh.addWidget(link, 0, Qt.AlignVCenter)
+            bh.addWidget(undo, 0, Qt.AlignVCenter)
             v.addWidget(box)
 
         reqs = m["modRequirements"]["nexusRequirements"]["nodes"]
@@ -525,4 +529,28 @@ def same_mod(nexus_name: str, mods) -> object | None:
         n = _key(x.name)
         if len(n) >= 5 and (k.startswith(n) or n.startswith(k)):
             return x
+    return None
+
+
+def only_match(mod, nodes: list[dict]) -> dict | None:
+    """The one Nexus search result that is this unlinked mod, or None when
+    none or several fit, so a link is never a guess between two pages."""
+    hits = [n for n in nodes if same_mod(n["name"], [mod])]
+    return hits[0] if len(hits) == 1 else None
+
+
+def guess_file(mod, files: list):
+    """The Nexus file this copy most likely came from: the same version (older
+    files too, so an outdated copy still gets its update), then the same file
+    name, then the newest main file uploaded before it was added."""
+    from .core import parse_name
+    now = [f for f in files if f.current] or files
+    mine = _key(mod.file_name or mod.name)
+    by_ver = [f for f in files if mod.version and f.version == mod.version]
+    by_name = [f for f in now if (k := _key(parse_name(f.name)[0])) and (k.startswith(mine) or mine.startswith(k))]
+    mains = [f for f in files if f.category in ("MAIN", "OLD_VERSION")]
+    before = [f for f in mains if mod.added and f.date <= mod.added]
+    for group in (by_ver, by_name, before, [f for f in now if f.category == "MAIN"], now):
+        if group:
+            return max(group, key=lambda f: f.date)
     return None

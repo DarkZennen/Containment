@@ -11,7 +11,6 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFram
                                QVBoxLayout, QWidget, QButtonGroup)
 
 from . import backups, configs, server, share
-from .core import parse_name
 from .steam import Problem
 from .widgets import AMBER, DIM, GREEN, RED, FitDialog
 
@@ -175,11 +174,8 @@ class LinkDialog(QDialog):
         self.win.background(lambda _p: self.win.nx.files(m["modId"]), ok, self.note.setText)
 
     def guess(self, files):
-        mine = (self.mod.file_name or self.mod.name).lower()
-        by_ver = [f for f in files if self.mod.version and f.version == self.mod.version]
-        by_name = [f for f in files if parse_name(f.name)[0].lower() == mine]
-        mains = [f for f in files if f.category == "MAIN"]
-        return (by_ver or by_name or mains or files or [None])[0]
+        from .browse import guess_file
+        return guess_file(self.mod, files)
 
     def pick(self, m, f):
         self.picked = (m, f)

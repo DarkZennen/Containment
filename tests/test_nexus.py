@@ -147,3 +147,44 @@ def test_same_mod_spots_unlinked_copy():
     assert same_mod("Ammo Farming - Grayson Rebalance", mods).name == "Ammo Farming"
     assert same_mod("Better Backpacks (for 1.5)", mods) is None  # already linked
     assert same_mod("Ammo Counter", mods) is None
+
+
+def test_guess_file_and_only_match(fake):
+    from types import SimpleNamespace as NS
+    from containment.browse import guess_file, only_match
+    fs = fake.nx.files(112)
+    mod = lambda **k: NS(**{"name": "Better Workbench", "file_name": "", "version": "", "added": 0, "nexus_id": "", "kind": "UE4SS", **k})
+    assert guess_file(mod(version="1.4"), fs).id == 501          # outdated copy keeps its update
+    assert guess_file(mod(added=1762000000), fs).id == 501       # added before 1.5 came out
+    assert guess_file(mod(), fs).id == 502                       # nothing to go on: newest main file
+    assert only_match(mod(), fake.nx.search("Better Workbench")[0])["modId"] == 112
+    assert only_match(mod(name="Filler mod"), fake.nx.search("Filler mod")[0]) is None  # many fit: no guess
+
+
+def test_auto_link(env, fake, monkeypatch):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtW = pytest.importorskip("PySide6.QtWidgets")
+    app = QtW.QApplication.instance() or QtW.QApplication([])
+    from containment.core import Mod
+    from containment.ui import Window
+    env.m.mods.append(Mod(id="bw", name="Better Workbench", version="1.4", kind="UE4SS", source="the game folder"))
+    env.m.mods.append(Mod(id="zz", name="Something Else Entirely", kind="UE4SS", source="the game folder"))
+    w = Window(env.m); fake.nx.sign_in("good-key"); w.nx = fake.nx
+    w.check_updates(False)
+    for _ in range(60):
+        app.processEvents(); time.sleep(0.05)
+        if env.m.mods[0].update: break
+    bw = env.m.mods[0]
+    assert (bw.nexus_id, bw.file_id) == ("112", 501) and bw.update.get("id") == 502
+    assert not env.m.mods[1].nexus_id and set(env.m.extra["link_tried"]) == {"bw", "zz"}
+    searches = sum(c[0] == "gql" and "Search" in c[2]["query"] for c in fake.calls)
+    w.auto_link(); app.processEvents()
+    assert sum(c[0] == "gql" and "Search" in c[2]["query"] for c in fake.calls) == searches  # looked up once
+    w.unlink(bw); assert not bw.nexus_id
+    # Browse: opening the page of a mod you already have links it, and it can be undone
+    w.browse.cache[112] = (fake.nx.info(112), fake.nx.files(112)); w.browse.sel = 112
+    w.browse._detail(*w.browse.cache[112]); app.processEvents()
+    assert bw.nexus_id == "112" and 112 in w.browse.linked
+    texts = [b.text() for b in w.browse.scroll.widget().findChildren(QtW.QPushButton)]
+    assert "Not the same mod" in texts
+    w.close()

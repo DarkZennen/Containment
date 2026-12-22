@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.4
+- **Mods link to Nexus by themselves.** Mods added from the game folder or a file are looked up on Nexus once, and linked when exactly one Nexus mod matches the name, so they get update checks without any setup. Containment picks the file you most likely have, so an older copy still shows its update.
+- **Browse links what you already have.** Opening the Nexus page of a mod you already have now links it straight away instead of asking you to search for it again. If it's the wrong mod, **Not the same mod** undoes it.
+- Fixed: after linking a mod, Browse Nexus kept saying you might already have it.
+- **Change Nexus link** under Installed, for fixing a link that points at the wrong page.
+
 ## 0.5.3
 - **Browse Nexus recognises UE4SS however a mod lists it.** Mods that link UE4SS's GitHub page or just name it no longer show "UE4SS: Not installed" when you have it. When UE4SS really is missing, there's now an **Install UE4SS** button right there.
 - **Spots mods you already have.** When a Nexus mod matches one you added from the game folder or a file, Browse says so and offers **Link it** instead of letting you install a second copy.

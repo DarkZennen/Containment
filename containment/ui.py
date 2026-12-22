@@ -26,7 +26,7 @@ from .sessions import Tracker
 from .sessions_ui import SessionsDialog
 from .logs import log, setup as setup_logging
 from . import scan as scanner
-from .core import ARCHIVES, PAKS, Manager, Mod, Origin, parse_name
+from .core import ARCHIVES, BUILTIN, PAKS, Manager, Mod, Origin, parse_name
 from .steam import APP_ID, Problem
 from .widgets import FitDialog, AMBER, DIM, GREEN, INK, PANEL, QSS, RAISED, RED, TEXT, Elide, Switch
 
@@ -716,6 +716,47 @@ class Window(QWidget):
             self.background(work, ok, bad, prog)
 
     def check_updates(self, loud):
+        if self.nx.key:
+            return self.auto_link(lambda: self._check_updates(loud))
+        self._check_updates(loud)
+
+    def auto_link(self, then=lambda: None):
+        """Find the Nexus page of mods added from the game folder or a file, by
+        name. Each mod is looked up once; a link is only made when exactly one
+        Nexus mod fits."""
+        tried = self.m.extra.setdefault("link_tried", [])
+        todo = [m for m in self.m.mods if not m.nexus_id and m.kind != "UE4SS loader" and m.id not in tried
+                and m.name.lower().replace(" ", "") not in BUILTIN]
+        if not todo:
+            return then()
+        from .browse import guess_file, only_match
+
+        def work(_p):
+            found = []
+            for m in todo:
+                try:
+                    hit = only_match(m, self.nx.search(m.name, "endorsements", 0, 10)[0])
+                    if hit and (f := guess_file(m, self.nx.files(hit["modId"]))):
+                        found.append((m, hit, f))
+                except Problem:
+                    pass
+            return found
+
+        def ok(found):
+            tried.extend(m.id for m in todo)
+            for m, hit, f in found:
+                if not m.nexus_id:
+                    self.link_to(m, hit, f, quiet=True, recheck=False)
+            self.m.save()
+            if found:
+                names = ", ".join(m.name for m, _h, _f in found)
+                self.say(f"Linked {names} to Nexus so {'they get' if len(found) > 1 else 'it gets'} update checks. "
+                         "If one is wrong, use Change Nexus link under Installed.")
+                self.changed()
+            then()
+        self.background(work, ok, lambda _e: then())
+
+    def _check_updates(self, loud):
         known = [m for m in self.m.mods if m.nexus_id]
         if not known:
             if loud:
@@ -1120,15 +1161,28 @@ class Window(QWidget):
             return
         d = LinkDialog(self, mod)
         if d.exec() and d.picked:
-            info, f = d.picked
-            mod.nexus_id, mod.file_id, mod.uploaded = str(info["modId"]), f.id, f.date
-            mod.file_name = parse_name(f.name)[0]
-            mod.version = mod.version or f.version
-            mod.update = {}
-            self.m.save()
+            self.link_to(mod, *d.picked)
+
+    def link_to(self, mod, info, f, quiet=False, recheck=True):
+        """Tie a mod to its Nexus page and file so it gets update checks."""
+        mod._before_link = (mod.nexus_id, mod.file_id, mod.uploaded, mod.file_name, mod.version)
+        mod.nexus_id, mod.file_id, mod.uploaded = str(info["modId"]), f.id, f.date
+        mod.file_name = parse_name(f.name)[0]
+        mod.version = mod.version or f.version
+        mod.update = {}
+        self.m.save()
+        if not quiet:
             self.say(f"Linked {mod.name} to {info['name']} on Nexus.")
-            self.check_updates(False)
-            self.refresh()
+        if recheck:
+            QTimer.singleShot(0, lambda: (self.changed(), self._check_updates(False)))
+
+    def unlink(self, mod):
+        mod.nexus_id, mod.file_id, mod.uploaded, mod.file_name, mod.version = getattr(
+            mod, "_before_link", ("", 0, 0, "", mod.version))
+        mod.update = {}
+        self.m.save()
+        self.say(f"{mod.name} isn't linked to Nexus any more.")
+        self.changed()
 
     # ---- crash finder
     def start_bisect(self, only=None):
@@ -1232,7 +1286,8 @@ class Window(QWidget):
         for w in (self.d_files, self.d_open, self.d_del):
             w.setVisible(bool(m))
         self.d_nexus.setVisible(bool(m and m.nexus_id))
-        self.d_link.setVisible(bool(m and not m.nexus_id))
+        self.d_link.setVisible(bool(m) and m.kind != "UE4SS loader")
+        self.d_link.setText("Change Nexus link…" if m and m.nexus_id else "Link to Nexus…")
         self.d_cfg.setVisible(bool(m and m.dirs and self.m.game and any((self.m.game / d).exists() for d in m.dirs)))
         self.d_fix.setVisible(bool(m and m.enabled and self.m.active and self.m.missing(m)))
         if not m:
