@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/logo.png" alt="Containment logo" width="128">
+  <img src="docs/logo-animated.png" alt="Containment logo, a test tube bubbling" width="128">
 </p>
 
 <h1 align="center">Containment</h1>
