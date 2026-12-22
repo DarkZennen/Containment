@@ -47,6 +47,15 @@ Q_REQS = """query Reqs($ids: [CompositeIdInput!]!) {
  nodes { modId modName externalRequirement url notes } } } } } }""" % _MOD
 
 
+def is_ue4ss(req: dict) -> bool:
+    """Whether a mod's listed requirement is UE4SS, however the author linked it
+    (the Abiotic Factor bundle on Nexus, UE4SS on GitHub, or just its name)."""
+    if str(req.get("modId", "")) == str(UE4SS_MOD):
+        return True
+    text = f"{req.get('modName', '')} {req.get('url', '')}".lower().replace("-", "").replace(" ", "")
+    return "ue4ss" in text or "ue4ssrelease" in text
+
+
 def mod_url(mod_id) -> str:
     return f"{SITE}/{DOMAIN}/mods/{mod_id}"
 

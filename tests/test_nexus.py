@@ -129,3 +129,21 @@ def test_newer_minute_precision():
     fs = [F(3, "Mod", "1.2", 1761518850), F(2, "Mod", "1.1", 1761000030, "OLD_VERSION")]
     assert newer(fs, 0, 1761000000, "Mod", "1.1").id == 3 and newer(fs, 0, 1761518820, "Mod", "1.2") is None
     assert newer([F(3, "Mod", "1.2", 30), F(2, "Mod", "1.1", 20, "OLD_VERSION")], 0, 20, "", "").id == 3
+
+
+def test_ue4ss_requirement_any_link():
+    from containment.nexus import is_ue4ss
+    assert is_ue4ss({"modId": "35", "modName": "Abiotic Factor UE4SS"})
+    assert is_ue4ss({"modId": "", "modName": "UE4SS", "url": "https://github.com/UE4SS-RE/RE-UE4SS/releases",
+                     "externalRequirement": True})
+    assert is_ue4ss({"modId": "0", "modName": "RE-UE4SS (experimental)", "url": ""})
+    assert not is_ue4ss({"modId": "12", "modName": "Better Backpacks", "url": "https://www.nexusmods.com/abioticfactor/mods/12"})
+
+
+def test_same_mod_spots_unlinked_copy():
+    from types import SimpleNamespace as N
+    from containment.browse import same_mod
+    mods = [N(name="Ammo Farming", nexus_id="", kind="UE4SS"), N(name="Better Backpacks", nexus_id="62", kind="Pak")]
+    assert same_mod("Ammo Farming - Grayson Rebalance", mods).name == "Ammo Farming"
+    assert same_mod("Better Backpacks (for 1.5)", mods) is None  # already linked
+    assert same_mod("Ammo Counter", mods) is None

@@ -1,9 +1,11 @@
 """The Browse Nexus page and the Nexus account dialog."""
 from __future__ import annotations
 
+import re
 import time
 import urllib.parse
 import urllib.request
+from html import escape
 
 from PySide6.QtCore import QObject, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QImage, QPainter, QPainterPath, QPixmap
@@ -307,12 +309,29 @@ class BrowsePage(QWidget):
         page.clicked.connect(lambda: self.win.open_url(nexus.mod_url(m["modId"])))
         v.addWidget(page, 0, Qt.AlignLeft)
 
+        twin = same_mod(m["name"], self.win.m.mods) if not any(
+            x.nexus_id == str(m["modId"]) for x in self.win.m.mods) else None
+        if twin:
+            box = QFrame()
+            box.setObjectName("panel")
+            bh = QHBoxLayout(box)
+            bh.setContentsMargins(12, 8, 8, 8)
+            note = QLabel(f"You may already have this: <b>{escape(twin.name)}</b>, added from {escape(twin.source)}. "
+                          "Link it to this page to get update checks instead of installing a second copy.")
+            note.setWordWrap(True)
+            link = QPushButton("Link it…")
+            link.clicked.connect(lambda: self.win.link(twin))
+            bh.addWidget(note, 1)
+            bh.addWidget(link, 0, Qt.AlignVCenter)
+            v.addWidget(box)
+
         reqs = m["modRequirements"]["nexusRequirements"]["nodes"]
         if reqs:
             text("Needs").setStyleSheet("font-weight:600; padding-top:8px")
             have = {x.nexus_id for x in self.win.m.mods}
             for r in reqs:
-                ok = r["modId"] in have or (r["modId"] == str(nexus.UE4SS_MOD) and self.win.m.ue4ss_installed())
+                ue = nexus.is_ue4ss(r)
+                ok = str(r["modId"]) in have or (ue and self.win.m.ue4ss_installed())
                 row = QHBoxLayout()
                 lab = QLabel(r["modName"])
                 lab.setTextFormat(Qt.PlainText)
@@ -321,7 +340,11 @@ class BrowsePage(QWidget):
                 st.setStyleSheet(f"color:{GREEN if ok else AMBER}; font-size:13px")
                 row.addWidget(lab, 1)
                 row.addWidget(st)
-                if not ok and not r["externalRequirement"] and r["modId"].isdigit():
+                if not ok and ue:
+                    b = QPushButton("Install UE4SS")
+                    b.clicked.connect(lambda: (self.win.go(0), self.win.ue4ss_action()))
+                    row.addWidget(b)
+                elif not ok and not r["externalRequirement"] and str(r["modId"]).isdigit():
                     b = QPushButton("View")
                     b.clicked.connect(lambda _=0, i=int(r["modId"]): self.show_mod(i))
                     row.addWidget(b)
@@ -486,3 +509,20 @@ class AccountDialog(FitDialog):
         except (Problem, OSError) as e:
             self.err.setText(str(e))
         self.render()
+
+
+def _key(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def same_mod(nexus_name: str, mods) -> object | None:
+    """An installed mod with no Nexus link whose name matches this Nexus mod's
+    (one name starting the other, like "Ammo Farming" and "Ammo Farming - Grayson Rebalance")."""
+    k = _key(nexus_name)
+    for x in mods:
+        if x.nexus_id or x.kind == "UE4SS loader":
+            continue
+        n = _key(x.name)
+        if len(n) >= 5 and (k.startswith(n) or n.startswith(k)):
+            return x
+    return None

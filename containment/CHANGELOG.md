@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.3
+- **Browse Nexus recognises UE4SS however a mod lists it.** Mods that link UE4SS's GitHub page or just name it no longer show "UE4SS: Not installed" when you have it. When UE4SS really is missing, there's now an **Install UE4SS** button right there.
+- **Spots mods you already have.** When a Nexus mod matches one you added from the game folder or a file, Browse says so and offers **Link it** instead of letting you install a second copy.
+
 ## 0.5.2
 - **Crash reports name the mod behind a broken game file.** When a crash names a game file (like `NPC_Boxy`), Containment checks which of your pak mods contain it and lists them as likely causes. Older crash reports are rechecked when you open them.
 - Crashes that usually come from pak mods made for an older game version now say so, even when no mod contains the file.
