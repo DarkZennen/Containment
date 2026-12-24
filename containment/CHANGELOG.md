@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.7
+- **See what versions your server has.** The Dedicated servers window compares each mod on the server with your copy: same version, different version, partly there, or not there yet. It also lists mods on the server that aren't from your profile, since players usually need those too. Press **Check server** to check again.
+- **Files put on a server by hand are safe.** A UE4SS mod folder that was already on the server is never deleted when you untick that mod, including on servers synced by an older version. Files identical to yours are looked after from now on; different ones are left alone, and you're asked whether to replace them with your copy.
+- **Clear message when the server folder can't be written to**, instead of "Something unexpected went wrong".
+- Where-it-goes guesses run when Containment starts, not only during update checks.
+- Buttons wrap onto a second line in a narrow window instead of cutting off their labels, and the status line no longer shows a cut-off second line.
+
 ## 0.5.6
 - **Parts.** Mods with more than one set of pak files or more than one UE4SS folder list each part with its own switch, so you can turn off a broken part and keep the rest. Parts are remembered through updates and per profile.
 - **No more duplicates.** When a Nexus mod has the same files as mods Containment found in your game folder, it offers to merge them into one. What was on or off carries over to the parts. Downloads offer this straight away; for mods you already have, use **Merge** in the mod's details.

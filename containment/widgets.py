@@ -1,7 +1,7 @@
 """Colours, stylesheet and small shared widgets."""
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QAbstractButton, QDialog, QLabel, QSizePolicy
+from PySide6.QtWidgets import QAbstractButton, QDialog, QLabel, QLayout, QSizePolicy
 
 INK, PANEL, RAISED, LINE = "#12181a", "#192124", "#212b2f", "#2f3c41"
 TEXT, DIM, AMBER, GREEN, RED = "#e4e9e6", "#93a3a3", "#f0a830", "#62c58a", "#ef7260"
@@ -124,3 +124,67 @@ class FitDialog(QDialog):
     def changed(self):
         """Call after text inside changes."""
         QTimer.singleShot(0, self.fit)
+
+
+class FlowLayout(QLayout):
+    """Lays widgets out left to right and wraps onto new lines when the space
+    runs out, so buttons keep their full labels in a narrow window."""
+
+    def __init__(self, parent=None, spacing: int = 8):
+        super().__init__(parent)
+        self._items = []
+        self._gap = spacing
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item):
+        self._items.append(item)
+
+    def count(self):
+        return len(self._items)
+
+    def itemAt(self, i):
+        return self._items[i] if 0 <= i < len(self._items) else None
+
+    def takeAt(self, i):
+        return self._items.pop(i) if 0 <= i < len(self._items) else None
+
+    def expandingDirections(self):
+        return Qt.Orientations(0)
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, w):
+        return self._lay(QRect(0, 0, w, 0), True)
+
+    def setGeometry(self, r):
+        super().setGeometry(r)
+        self._lay(r, False)
+
+    def sizeHint(self):  # everything on one line, when there's room
+        shown = [it for it in self._items if not (it.widget() is not None and it.widget().isHidden())]
+        w = sum(it.sizeHint().width() for it in shown) + self._gap * max(0, len(shown) - 1)
+        h = max((it.sizeHint().height() for it in shown), default=0)
+        m = self.contentsMargins()
+        return QSize(w + m.left() + m.right(), h + m.top() + m.bottom())
+
+    def minimumSize(self):
+        s = QSize()
+        for it in self._items:
+            s = s.expandedTo(it.minimumSize())
+        m = self.contentsMargins()
+        return s + QSize(m.left() + m.right(), m.top() + m.bottom())
+
+    def _lay(self, r, test):
+        x, y, line = r.x(), r.y(), 0
+        for it in self._items:
+            if it.widget() is not None and it.widget().isHidden():
+                continue
+            hint = it.sizeHint()
+            if x + hint.width() > r.right() + 1 and line:
+                x, y, line = r.x(), y + line + self._gap, 0
+            if not test:
+                it.setGeometry(QRect(QPoint(x, y), hint))
+            x += hint.width() + self._gap
+            line = max(line, hint.height())
+        return y + line - r.y()

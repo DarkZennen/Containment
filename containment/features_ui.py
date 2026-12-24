@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QMessageBox,
                                QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton, QRadioButton,
                                QScrollArea, QSplitter, QStackedWidget, QTabWidget, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget, QButtonGroup)
@@ -346,7 +346,14 @@ class ServersDialog(QDialog):
             return
         root = Path(s["path"])
         ok = server.server_root(root) is not None
-        self.rv.addWidget(label(s["name"], "h2"))
+        head = QHBoxLayout()
+        head.addWidget(label(s["name"], "h2"), 1)
+        chk = QPushButton("Check server")
+        chk.setToolTip("Compare the mods on the server with yours")
+        chk.setEnabled(ok)
+        chk.clicked.connect(lambda: self.check_server(s))
+        head.addWidget(chk)
+        self.rv.addLayout(head)
         self.rv.addWidget(label(("UE4SS is installed on this server." if server.has_ue4ss(root) else
                                  "UE4SS isn't on this server, so only pak mods can go there. For UE4SS mods, install "
                                  "UE4SS on the server with the version.dll loader.") if ok else
@@ -368,6 +375,7 @@ class ServersDialog(QDialog):
         bl.setAlignment(Qt.AlignTop)
         on_server = set(s.get("files", {}))
         items = server.plan(self.m, s) if ok else []
+        self.status_labels, self.items = {}, {it.mod_id: it for it in items}
         for it in items:
             line = QHBoxLayout()
             cb = QCheckBox(it.name)
@@ -393,13 +401,68 @@ class ServersDialog(QDialog):
             line.addWidget(cb, 1)
             line.addWidget(lab)
             bl.addLayout(line)
+            self.status_labels[it.mod_id] = lab
         if not items and ok:
             bl.addWidget(label("That profile has no mods on.", "dim"))
+        self.extra = label("", "small", color=AMBER)
+        self.extra.hide()
+        bl.addWidget(self.extra)
         sc.setWidget(body)
         self.rv.addWidget(sc, 1)
+        if ok and items:
+            QTimer.singleShot(0, lambda: self.check_server(s, quiet=True))
         self.rv.addWidget(label("Mods for players' PCs only are left out. “Not stated” means the mod's Nexus page "
                                 "doesn't say, so Containment guessed from what's inside it; check those. Change where "
                                 "a mod goes in its details under Installed, or tick and untick here.", "small"))
+
+    def check_server(self, s, quiet=False):
+        """Compare the server's mod files with Containment's copies, and show it per mod."""
+        token = self._check_token = object()
+        for lab in self.status_labels.values():
+            lab.setToolTip("")
+
+        def ok(res):
+            if token is not self._check_token or self.cur() is not s:
+                return  # the window moved on
+            states, extra = res
+            mine = set(s.get("files", {}))
+            for mid, lab in self.status_labels.items():
+                it, st = self.items[mid], states.get(mid, "")
+                mod = next((x for x in self.m.mods if x.id == mid), None)
+                ver = f"v{mod.version} " if mod and mod.version else ""
+                if st == "blocked" or it.blocked:
+                    continue
+                if it.send:
+                    text, col = {
+                        "same": (f"On the server · {ver}same as yours", GREEN),
+                        "different": ("Different version on the server", AMBER),
+                        "partial": ("Partly on the server", AMBER),
+                        "missing": ("Not on the server yet", ""),
+                    }.get(st, (lab.text(), ""))
+                    tip = {"different": "The server's files don't match yours. Send mods to replace them.",
+                           "partial": "Some of this mod's files are missing on the server. Send mods to fix it."}
+                else:
+                    if st == "missing":
+                        continue
+                    text, col = (("On the server · will be removed when you send", AMBER) if mid in mine else
+                                 ("On the server · put there by hand", AMBER))
+                    tip = {}
+                lab.setText(text)
+                lab.setStyleSheet(f"color:{col}" if col else "")
+                lab.setToolTip(tip.get(st, ""))
+            if extra:
+                self.extra.setText("Also on the server, not from this profile: " + ", ".join(extra) + ". Players "
+                                   "usually need the same mods as the server, or they may not be able to join.")
+            self.extra.setVisible(bool(extra))
+            if not quiet:
+                diff = sum(v in ("different", "partial") for v in states.values())
+                self.win.say(f"Checked {s['name']}: " + (f"{diff} mod{'s differ' if diff != 1 else ' differs'} from "
+                             "yours." if diff else "everything that's sent matches your copies."))
+
+        def bad(e):
+            if not quiet:
+                self.win.error(e)
+        self.win.background(lambda _p: server.check(self.m, s), ok, bad)
 
     def toggle(self, s, mod_id, on):
         skip, force = s.setdefault("skip", []), s.setdefault("force", [])
@@ -440,17 +503,26 @@ class ServersDialog(QDialog):
                 self.win.error(f"Couldn't tidy the server folder: {e}")
             self.fill()
 
-    def sync(self):
+    def sync(self, take_over=()):
         s = self.cur()
 
         def done(r):
-            copied, removed, notes = r
-            msg = f"{s['name']}: sent {copied} file{'s' if copied != 1 else ''}, removed {removed}. Restart the server to load them."
+            msg = (f"{s['name']}: sent {r.copied} file{'s' if r.copied != 1 else ''}, removed {r.removed}. "
+                   "Restart the server to load them.")
             self.win.say(msg)
             self.show_one()
-            if notes:
-                self.win.error(msg + "\n\n" + "\n".join(notes))
-        self.win.run(lambda _p: server.sync(self.m, s), done)
+            if not r.notes:
+                return
+            b = QMessageBox(QMessageBox.NoIcon, "Sent to " + s["name"], msg, parent=self)
+            b.setInformativeText("\n\n".join(r.notes) + (
+                "\n\nThose files may be an older copy of the same mod that was put on the server by hand. Replace "
+                "them with Containment's copy, and Containment will look after them from now on." if r.clashes else ""))
+            rep = b.addButton("Replace them", QMessageBox.AcceptRole) if r.clashes else None
+            b.addButton("Leave them" if r.clashes else "OK", QMessageBox.RejectRole)
+            b.exec()
+            if rep is not None and b.clickedButton() is rep:
+                self.sync(take_over=list(r.clashes))
+        self.win.run(lambda _p: server.sync(self.m, s, take_over), done)
 
 
 # ---------------------------------------------------------------- config editor

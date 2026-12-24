@@ -104,8 +104,33 @@ def plan(m: Manager, s: dict) -> list[Item]:
     return out
 
 
-def sync(m: Manager, s: dict) -> tuple[int, int, list[str]]:
-    """Make the server's mods match the plan. Returns (copied, removed, notes)."""
+@dataclass
+class Result:
+    copied: int = 0
+    removed: int = 0
+    notes: list = field(default_factory=list)     # things worth telling the user
+    clashes: dict = field(default_factory=dict)   # mod id -> files already there that Containment didn't put there
+
+
+def sync(m: Manager, s: dict, take_over=()) -> Result:
+    """Make the server's mods match the plan.
+
+    Files already on the server that Containment didn't put there are left
+    alone, unless they're identical to Containment's copy (then Containment
+    looks after them from now on) or the mod is in `take_over` (then they're
+    replaced). A mod folder that was already there is never recorded as
+    Containment's, so it's never deleted wholesale."""
+    try:
+        return _sync(m, s, set(take_over))
+    except PermissionError as e:
+        where = Path(e.filename).parent if e.filename else Path(s["path"])
+        raise Problem(f"Containment isn't allowed to write to {where} on the server. The server's own files usually "
+                      "belong to the game panel (like Pelican's Wings), so the share you connected with can read them "
+                      "but not add to them. Give write access to the server's Content/Paks and "
+                      "Binaries/Win64/ue4ss/Mods folders, or connect with an account that owns them.") from None
+
+
+def _sync(m: Manager, s: dict, take_over: set) -> Result:
     root = Path(s["path"])
     if not server_root(root):
         raise Problem(f"Can't reach the server folder {root}. Is the share mounted?")
@@ -114,7 +139,8 @@ def sync(m: Manager, s: dict) -> tuple[int, int, list[str]]:
     items = plan(m, s)
     want: dict[str, Path] = {}
     want_dirs: dict[str, list[str]] = {}
-    notes = []
+    res = Result()
+    notes = res.notes
     for it in items:
         if not it.send:
             continue
@@ -127,17 +153,20 @@ def sync(m: Manager, s: dict) -> tuple[int, int, list[str]]:
             want[d + "/enabled.txt"] = None   # made on the server, not copied
         want_dirs[it.mod_id] = it.dirs
     old_files = {f for fs in s.get("files", {}).values() for f in fs}
-    old_dirs = {d for ds in s.get("dirs", {}).values() for d in ds}
-    removed = copied = 0
+    _migrate(root, s)
+    made = set(s["made_dirs"])
+    old_dirs = {d for ds in s.get("dirs", {}).values() for d in ds if d in made}
     for rel in sorted(old_files - set(want)):
         p = root / rel
         if p.exists():
             p.unlink()
-            removed += 1
+            res.removed += 1
     keep_dirs = {d for ds in want_dirs.values() for d in ds}
     for rel in sorted(old_dirs - keep_dirs):
         if (root / rel).is_dir():
             shutil.rmtree(root / rel)
+        s["made_dirs"] = [d for d in s["made_dirs"] if d != rel]
+    existed = {d: ci(root, *d.split("/")).is_dir() for d in keep_dirs}
     new_files: dict[str, list[str]] = {}
     for it in items:
         if it.mod_id not in want_dirs:
@@ -145,15 +174,16 @@ def sync(m: Manager, s: dict) -> tuple[int, int, list[str]]:
         mine = []
         for src, rel in it.files:
             dest = ci(root, *rel.split("/"))
-            if dest.exists() and rel not in old_files:
-                notes.append(f"{it.name}: {rel} is already on the server and wasn't put there by Containment, so it was left alone.")
+            same = dest.exists() and filecmp.cmp(src, dest, shallow=False)
+            if dest.exists() and rel not in old_files and not same and it.mod_id not in take_over:
+                res.clashes.setdefault(it.mod_id, []).append(rel)
                 continue
-            if not (dest.exists() and filecmp.cmp(src, dest, shallow=False)):
+            if not same:
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 tmp = dest.with_name(dest.name + ".containment-tmp")
                 shutil.copyfile(src, tmp)
                 os.replace(tmp, dest)
-                copied += 1
+                res.copied += 1
             mine.append(str(dest.relative_to(root)))
         for d in it.dirs:
             flag = ci(root, *d.split("/"), "enabled.txt")
@@ -161,11 +191,98 @@ def sync(m: Manager, s: dict) -> tuple[int, int, list[str]]:
                 flag.touch()
                 mine.append(str(flag.relative_to(root)))
         new_files[it.mod_id] = mine
+    for d in keep_dirs:
+        if not existed[d] and d not in s["made_dirs"]:
+            s["made_dirs"].append(d)
+    names = {it.mod_id: it.name for it in items}
+    for mid, rels in res.clashes.items():
+        n = len(rels)
+        notes.append(f"{names[mid]}: {n} file{'s' if n != 1 else ''} on the server {'are' if n != 1 else 'is'} different "
+                     "from Containment's copy and weren't put there by Containment, so they were left alone.")
     s["files"] = new_files
     s["dirs"] = {k: v for k, v in want_dirs.items() if v}
     m.save()
-    log.info("Synced server %s: %d copied, %d removed", s["name"], copied, removed)
-    return copied, removed, notes
+    log.info("Synced server %s: %d copied, %d removed, %d left alone", s["name"], res.copied, res.removed,
+             sum(len(v) for v in res.clashes.values()))
+    return res
+
+
+def _same(a: Path, b: Path) -> bool:
+    try:
+        return a.stat().st_size == b.stat().st_size and filecmp.cmp(a, b, shallow=False)
+    except OSError:
+        return False
+
+
+def check(m: Manager, s: dict) -> tuple[dict[str, str], list[str]]:
+    """Compare what's on the server with Containment's copies.
+
+    Returns ({mod id: same / different / partial / missing / blocked}, names of
+    mods on the server that Containment didn't send and doesn't know)."""
+    root = Path(s["path"])
+    if not server_root(root):
+        raise Problem(f"Can't reach the server folder {root}. Is the share mounted?")
+    states: dict[str, str] = {}
+    claimed: set[str] = set()
+    for it in plan(m, s):
+        if it.blocked and not it.files:
+            states[it.mod_id] = "blocked"
+            continue
+        present = same = 0
+        for src, rel in it.files:
+            claimed.add(rel.lower())
+            dest = ci(root, *rel.split("/"))
+            if dest.exists():
+                present += 1
+                same += _same(src, dest)
+        for d in it.dirs:
+            claimed.add(d.lower())
+        n = len(it.files)
+        states[it.mod_id] = ("missing" if not n or not present else "same" if same == n else
+                             "partial" if same == present else "different")
+    return states, _extra(root, claimed)
+
+
+def _extra(root: Path, claimed: set[str]) -> list[str]:
+    """Mods on the server that no mod in the profile accounts for."""
+    from .core import BUILTIN
+    from .scan import humanize
+    out = []
+    paks = ci(root, "Content", "Paks")
+    if paks.is_dir():
+        for p in sorted(paks.rglob("*.pak")):
+            rel = str(p.relative_to(root)).lower()
+            if p.name.lower().startswith(("pakchunk", "global")) or rel in claimed:
+                continue
+            stem = re.sub(r"(?i)_p$", "", p.stem)
+            out.append(humanize(re.sub(r"^[\d_~-]+(?=[A-Za-z])", "", stem)) or p.stem)
+    mods = ci(root, "Binaries", "Win64", "ue4ss", "Mods")
+    if mods.is_dir():
+        for d in sorted(mods.iterdir()):
+            rel = str(d.relative_to(root)).lower()
+            if not d.is_dir() or d.name.lower() in BUILTIN or d.name.lower() == "shared" or rel in claimed:
+                continue
+            if any((d / x / y).is_file() for x, y in (("Scripts", "main.lua"), ("scripts", "main.lua"),
+                                                       ("dlls", "main.dll"))):
+                out.append(humanize(d.name) if d.name != d.name.lower() else d.name)
+    return sorted(set(out), key=str.lower)
+
+
+def _migrate(root: Path, s: dict):
+    """Servers synced by 0.5.6 and earlier recorded every mod folder as Containment's,
+    even ones that were already there. Count a folder as Containment's only when
+    every file in it is one Containment sent."""
+    if "made_dirs" in s:
+        return
+    sent = {f.lower() for fs in s.get("files", {}).values() for f in fs}
+    made = []
+    for ds in s.get("dirs", {}).values():
+        for d in ds:
+            p = root / d
+            files = [str(f.relative_to(root)).lower() for f in p.rglob("*") if f.is_file()] if p.is_dir() else []
+            if all(f in sent for f in files):
+                made.append(d)
+    s["made_dirs"] = sorted(made)
 
 
 def remove_server(m: Manager, s: dict, clean: bool):
@@ -174,9 +291,11 @@ def remove_server(m: Manager, s: dict, clean: bool):
         for fs in s.get("files", {}).values():
             for rel in fs:
                 (root / rel).unlink(missing_ok=True)
+        _migrate(root, s)
+        made = set(s["made_dirs"])
         for ds in s.get("dirs", {}).values():
             for d in ds:
-                if (root / d).is_dir():
+                if (root / d).is_dir() and d in made:
                     shutil.rmtree(root / d)
     servers(m).remove(s)
     m.save()

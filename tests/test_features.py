@@ -62,13 +62,13 @@ def test_server_sync(env, tmp_path):
     a, b, c = three(env); m = env.m; m.set_enabled(a, True); m.set_enabled(b, True)
     r = server(tmp_path); s = SV.add_server(m, tmp_path / "srv")
     assert Path(s["path"]) == r
-    copied, removed, notes = SV.sync(m, s)
-    assert (r / "Content/Paks/A_P.pak").exists() and copied == 3 and any("Needs UE4SS" in n for n in notes)
+    res = SV.sync(m, s)
+    assert (r / "Content/Paks/A_P.pak").exists() and res.copied == 3 and any("Needs UE4SS" in n for n in res.notes)
     W(r / "Binaries/Win64/version.dll"); W(r / "Binaries/Win64/ue4ss/UE4SS.dll")
-    copied, removed, notes = SV.sync(m, s); assert (r / "Binaries/Win64/ue4ss/Mods/B/Scripts/main.lua").exists() and not notes
+    res = SV.sync(m, s); assert (r / "Binaries/Win64/ue4ss/Mods/B/Scripts/main.lua").exists() and not res.notes
     assert (r / "Binaries/Win64/ue4ss/Mods/B/enabled.txt").exists()
-    assert SV.sync(m, s)[0] == 0                       # nothing changed
-    s["skip"] = [a.id]; c2, r2, _ = SV.sync(m, s); assert r2 == 3 and not (r / "Content/Paks/A_P.pak").exists()
+    assert SV.sync(m, s).copied == 0                   # nothing changed
+    s["skip"] = [a.id]; res = SV.sync(m, s); assert res.removed == 3 and not (r / "Content/Paks/A_P.pak").exists()
     m.set_enabled(b, False); SV.sync(m, s); assert not (r / "Binaries/Win64/ue4ss/Mods/B").exists()
     assert (r / "Content/Paks/pakchunk0-Windows.pak").read_text() == "GAME"
     SV.remove_server(m, s, clean=True); assert SV.servers(m) == []
@@ -86,8 +86,35 @@ def test_server_sync_leaves_out_client_mods(env, tmp_path):
 
 def test_server_wont_overwrite(env, tmp_path):
     a, b, c = three(env); env.m.set_enabled(a, True); r = server(tmp_path); W(r / "Content/Paks/A_P.pak", "theirs")
-    s = SV.add_server(env.m, r); _, _, notes = SV.sync(env.m, s)
-    assert (r / "Content/Paks/A_P.pak").read_text() == "theirs" and any("left alone" in n for n in notes)
+    s = SV.add_server(env.m, r); res = SV.sync(env.m, s)
+    assert (r / "Content/Paks/A_P.pak").read_text() == "theirs" and any("left alone" in n for n in res.notes)
+    assert list(res.clashes) == [a.id]
+    res = SV.sync(env.m, s, take_over=[a.id])                    # the user chose to replace them
+    assert (r / "Content/Paks/A_P.pak").read_text() != "theirs" and not res.clashes
+
+
+def test_server_keeps_folders_it_didnt_make(env, tmp_path):
+    a, b, c = three(env); m = env.m; m.set_enabled(b, True)
+    r = server(tmp_path); W(r / "Binaries/Win64/version.dll"); W(r / "Binaries/Win64/ue4ss/UE4SS.dll")
+    W(r / "Binaries/Win64/ue4ss/Mods/B/Scripts/main.lua", "hand-installed, different")
+    W(r / "Binaries/Win64/ue4ss/Mods/B/notes.txt", "mine")
+    s = SV.add_server(m, r); res = SV.sync(m, s)
+    assert b.id in res.clashes
+    m.set_enabled(b, False); SV.sync(m, s)                      # unticking must not wipe the hand-installed folder
+    assert (r / "Binaries/Win64/ue4ss/Mods/B/notes.txt").exists()
+    s["made_dirs"] = None; del s["made_dirs"]                    # a server synced by an older version…
+    s["dirs"] = {b.id: ["Binaries/Win64/ue4ss/Mods/B"]}; s["files"] = {}
+    m.set_enabled(b, False); SV.sync(m, s)
+    assert (r / "Binaries/Win64/ue4ss/Mods/B/notes.txt").exists()  # …still keeps it
+
+
+def test_server_adopts_identical_files(env, tmp_path):
+    a, b, c = three(env); m = env.m; m.set_enabled(a, True)
+    r = server(tmp_path)
+    for f in (m.library / a.id / "files").rglob("*.pak"):
+        W(r / "Content/Paks" / f.name, f.read_text())          # the same file, copied by hand earlier
+    s = SV.add_server(m, r); res = SV.sync(m, s)
+    assert not res.clashes and any(f.endswith(".pak") for f in s["files"][a.id])
 
 # ---- game build
 def test_game_build(env):
@@ -217,3 +244,18 @@ def test_profile_own_ini_and_saves(env):
     assert not (sv / "765/Worlds/Chaos").exists()
     P.switch(m, "Modded"); assert ini.read_text() == "modded gfx" and (sv / "765/Worlds/Chaos/x.sav").exists()
     assert any("Before switching" in b["reason"] for b in B.listing(m))
+
+
+def test_server_check_versions(env, tmp_path):
+    a, b, c = three(env); m = env.m; m.set_enabled(a, True); m.set_enabled(c, True)
+    r = server(tmp_path); s = SV.add_server(m, r)
+    states, extra = SV.check(m, s)
+    assert states[a.id] == "missing" and extra == []
+    SV.sync(m, s)
+    assert SV.check(m, s)[0][a.id] == "same"
+    W(r / "Content/Paks/A_P.pak", "an older build")                      # changed on the server
+    assert SV.check(m, s)[0][a.id] == "different"
+    W(r / "Content/Paks/~mods/0001_HandMade_P.pak", "x")                  # put there by hand
+    W(r / "Binaries/Win64/ue4ss/Mods/SomeLuaMod/Scripts/main.lua", "x")
+    W(r / "Binaries/Win64/ue4ss/Mods/Keybinds/Scripts/main.lua", "x")     # part of UE4SS itself
+    assert SV.check(m, s)[1] == ["Hand Made", "Some Lua Mod"]

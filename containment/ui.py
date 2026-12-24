@@ -29,7 +29,7 @@ from .logs import log, setup as setup_logging
 from . import scan as scanner
 from .core import ARCHIVES, BUILTIN, PAKS, Manager, Mod, Origin, parse_name
 from .steam import APP_ID, Problem
-from .widgets import FitDialog, AMBER, DIM, GREEN, INK, PANEL, QSS, RAISED, RED, TEXT, Elide, Switch
+from .widgets import FlowLayout, FitDialog, AMBER, DIM, GREEN, INK, PANEL, QSS, RAISED, RED, TEXT, Elide, Switch
 
 def app_icon(size=256) -> QIcon:
     return logo.icon(size)
@@ -281,8 +281,13 @@ class Window(QWidget):
         self.upd = QPushButton("Check for updates")
         self.upd.clicked.connect(lambda: self.check_updates(True))
         bar.addStretch(1)
-        bar.addWidget(self.upd)
-        bar.addWidget(add)
+        right = FlowLayout()
+        right.addWidget(self.upd)
+        right.addWidget(add)
+        holder = QWidget()
+        holder.setLayout(right)
+        holder.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        bar.addWidget(holder)
         lv.addLayout(bar)
         lv.addWidget(self.search)
         self.crash = QFrame()
@@ -439,11 +444,9 @@ class Window(QWidget):
         self.d_del = QPushButton("Remove…")
         self.d_del.setObjectName("danger")
         self.d_del.clicked.connect(self.remove)
-        row = QHBoxLayout()
-        for b in (self.d_open, self.d_nexus, self.d_link, self.d_cfg):
+        row = FlowLayout()  # wraps instead of squashing labels in a narrow window
+        for b in (self.d_open, self.d_nexus, self.d_link, self.d_cfg, self.d_del):
             row.addWidget(b)
-        row.addStretch()
-        row.addWidget(self.d_del)
         sv.addWidget(self.d_name)
         sv.addWidget(self.d_info)
         sr = QHBoxLayout()
@@ -500,6 +503,7 @@ class Window(QWidget):
         # Containment's own updates: checked shortly after start, then twice a day.
         self.updating, self.app_rel, self.app_installed = False, None, None
         QTimer.singleShot(3000, lambda: self.app_update_check(False))
+        QTimer.singleShot(5000, lambda: self.learn_sides())  # where-it-goes guesses for new or changed mods
         self.app_timer = QTimer(self, interval=12 * 3600 * 1000, timeout=lambda: self.app_update_check(False))
         self.app_timer.start()
         if (img := updater.running_appimage()):
@@ -581,7 +585,9 @@ class Window(QWidget):
 
     # ---- helpers
     def say(self, t):
-        self.msg.set(t)
+        first = (t or "").strip().split("\n", 1)[0]
+        self.msg.set(first)
+        self.msg.setToolTip(t if t != first else "")
 
     def error(self, t):
         self.say(t)
@@ -771,6 +777,8 @@ class Window(QWidget):
     def learn_sides(self, then=lambda: None):
         """Read where each Nexus-linked mod goes (players, server or both) from
         its mod page. Each page is read once per link."""
+        if getattr(self, "_learning", False):
+            return then()
         todo = [m for m in self.m.mods if m.kind != "UE4SS loader" and (
             (m.nexus_id and m.side_checked != m.nexus_id) or m.side_guess_stamp != self.m.guess_stamp(m))]
         if not todo:
@@ -791,7 +799,10 @@ class Window(QWidget):
                 out.append((m, m.nexus_id, said, category))
             return out
 
+        self._learning = True
+
         def ok(res):
+            self._learning = False
             cats = self.m.extra.setdefault("categories", {})
             for m, nid, said, category in res:
                 if m.nexus_id != nid:
@@ -843,7 +854,7 @@ class Window(QWidget):
                          "If one is wrong, use Change Nexus link under Installed.")
                 self.changed()
             then()
-        self.background(work, ok, lambda _e: then())
+        self.background(work, ok, lambda _e: (setattr(self, "_learning", False), then()))
 
     def _check_updates(self, loud):
         known = [m for m in self.m.mods if m.nexus_id]
