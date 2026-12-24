@@ -1,8 +1,8 @@
 {
-  "version": "0.5.9",
-  "notes": "- **Server sync now respects mod parts.** Parts you switched off (like Better Boxy's Boxy Awareness) were still being sent to dedicated servers, which could crash them. They're left out now, and a part that's on the server but switched off is taken off at the next send. The server list says which parts are left out.",
+  "version": "0.6.0",
+  "notes": "### New\n- **Connect a dedicated server to its game panel** (Pelican or Pterodactyl). In Dedicated servers, choose *Connect game panel\u2026* and enter the panel's address, an API key you make in the panel, and the server's id (filled in for you when the folder name has it). The key is stored only on your computer, readable only by you.\n- **Find the mod that crashes your server.** With the panel connected, *Find the crashing mod\u2026* restarts the server with different sets of its mods and watches its log each time, halving the suspects until one is left. It first starts the server with none of your mods, to make sure the crash comes from them at all. At the end you can leave the culprit off the server or put everything back; either way the server is started again.\n- After sending mods to a connected server, Containment offers to restart it so it loads them.",
   "file": "Containment-x86_64.AppImage",
-  "size": 72784376,
-  "sha256": "8ea5e6ea595e99982580e360ee9151edc594ff66e8addb2006c46c4121feb382",
-  "commit": "6eb82e5302b7a1b04fe221228c2dd76cb1d42f23"
+  "size": 72808952,
+  "sha256": "35cdf944275cf5c31124602f630bf3e174e8a12071ff231ed2b8301b139c07b4",
+  "commit": "454314959090cb59b8994b8b3ee70f35177db03a"
 }
