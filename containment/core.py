@@ -49,6 +49,10 @@ class Mod:
     side_auto: str = ""     # the same, read from its Nexus page
     side_note: str = ""     # the sentence on the page that says so
     side_checked: str = ""  # the Nexus id side_auto was read for
+    side_guess: str = ""    # a guess when the page doesn't say
+    side_guess_how: str = ""  # files / category
+    side_guess_why: str = ""  # what the guess rests on
+    side_guess_stamp: str = ""  # which download the guess was made for
 
 
 # Nexus download names: "Name-62-1-8-1761500000" (older) or
@@ -188,6 +192,28 @@ def analyse(root: Path, fallback: str) -> tuple[list[tuple[PurePosixPath, tuple[
     return plan, names, kind
 
 
+def part_key(dst: tuple[str, ...]) -> str | None:
+    """Which part of a mod a destination belongs to: each set of pak files
+    (.pak/.ucas/.utoc with one name) and each UE4SS mod folder is a part."""
+    low = [p.lower() for p in dst]
+    if low[:2] == ["content", "paks"] and "." in low[-1]:
+        return "pak:" + low[-1].rsplit(".", 1)[0]
+    if low[:4] == ["binaries", "win64", "ue4ss", "mods"] and len(low) > 5 and low[4] != "shared":
+        return "ue4ss:" + low[4]
+    return None
+
+
+def part_name(dst: tuple[str, ...]) -> str:
+    """A readable name for the part a destination belongs to."""
+    from .scan import humanize
+    if [p.lower() for p in dst[:2]] == ["content", "paks"]:
+        stem = dst[-1].rsplit(".", 1)[0]
+        stem = re.sub(r"(?i)_p$", "", stem)
+        stem = re.sub(r"^[\d_~-]+(?=[A-Za-z])", "", stem)  # load-order prefixes like 0000_ or zzz_
+        return humanize(stem) or dst[-1]
+    return humanize(dst[4]) if dst[4] != dst[4].lower() else dst[4]
+
+
 def data_dir() -> Path:
     base = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share"
     return Path(base) / "containment"
@@ -209,6 +235,7 @@ class Manager:
         self.profiles: dict[str, dict] = {}
         self.profile = "Default"
         self.extra: dict = {}       # state for game build, servers, backups, crash finder
+        self._parts_cache: dict = {}
         self._load()
         if not self.profiles:
             self.profiles = {"Default": {"mods": [m.id for m in self.mods if m.enabled], "wanted": []}}
@@ -375,7 +402,8 @@ class Manager:
                 errs.append(f"{m.name}: {e}")
         # UE4SS mods in both profiles: take them out under the old profile's
         # settings and put them back with the new one's.
-        swap = [m for m in self.mods if m.enabled and m.id in want and m.dirs] if self.active else []
+        swap = [m for m in self.mods if m.enabled and m.id in want and
+                (m.dirs or self.parts_off(m) != self.parts_off(m, name))] if self.active else []
         for m in swap:
             self._undeploy(m)
         self.profile = name
@@ -524,6 +552,8 @@ class Manager:
         for p in self.profiles.values():
             if m.id in p["mods"]:
                 p["mods"].remove(m.id)
+            p.get("parts_off", {}).pop(m.id, None)
+        self._parts_cache.pop(m.id, None)
         self.save()
         log.info("Removed %s", m.name)
 
@@ -588,6 +618,164 @@ class Manager:
         self._deploy(m)
         self.save()
 
+    # ---- parts
+    def part_keys(self, m: Mod) -> dict[str, str]:
+        """{part key: readable name} for every part of a mod, in order."""
+        stamp = (m.id, m.file_id, m.uploaded, m.source)
+        hit = self._parts_cache.get(m.id)
+        if hit and hit[0] == stamp:
+            return hit[1]
+        out: dict[str, str] = {}
+        try:
+            plan, _, _ = analyse(self._dir(m) / "files", m.name)
+        except (Problem, OSError):
+            plan = []
+        for _src, dst in plan:
+            k = part_key(dst)
+            if k and k not in out:
+                out[k] = part_name(dst)
+        self._parts_cache[m.id] = (stamp, out)
+        return out
+
+    def parts(self, m: Mod) -> list[tuple[str, str, bool]]:
+        """(key, name, on) for each part, when the mod has more than one."""
+        keys = self.part_keys(m)
+        if len(keys) < 2:
+            return []
+        off = set(self.parts_off(m))
+        return [(k, n, k not in off) for k, n in keys.items()]
+
+    def parts_off(self, m: Mod, profile: str | None = None) -> list[str]:
+        return list(self.profiles.get(profile or self.profile, {}).get("parts_off", {}).get(m.id, []))
+
+    def _set_parts_off(self, m: Mod, off, profile: str | None = None):
+        prof = self.profiles.setdefault(profile or self.profile, {"mods": [], "wanted": []})
+        table = prof.setdefault("parts_off", {})
+        off = sorted(set(off))
+        if off:
+            table[m.id] = off
+        else:
+            table.pop(m.id, None)
+
+    def set_part(self, m: Mod, key: str, on: bool, remember: bool = True):
+        """Switch one part of a mod on or off (in the current profile)."""
+        off = set(self.parts_off(m))
+        (off.discard if on else off.add)(key)
+        self._apply_parts(m, off)
+        log.info("%s part %s of %s", "Turned on" if on else "Turned off", key, m.name)
+
+    def _apply_parts(self, m: Mod, off):
+        before = self.parts_off(m)
+        self._set_parts_off(m, off)
+        if self.active and m.enabled and (m.files or m.dirs):
+            self._ready()
+            self._undeploy(m)
+            try:
+                self._deploy(m)
+            except Problem:
+                self._set_parts_off(m, before)
+                self._deploy(m)
+                raise
+        self.save()
+
+    def guess_side(self, m: Mod, category: str = "") -> None:
+        """Guess where a mod goes from what's inside it, then its Nexus category,
+        for when its page doesn't say."""
+        from . import sides
+        root = self._dir(m) / "files"
+        names = sides.pak_names(p for p in root.rglob("*") if p.is_file()) if root.is_dir() else set()
+        side, why = sides.from_names(names)
+        how = "files" if side else ""
+        if not side and (side := sides.from_category(category)):
+            how, why = "category", f"it's in the “{category}” category on Nexus"
+        m.side_guess, m.side_guess_how, m.side_guess_why = side, how, why
+        m.side_guess_stamp = self.guess_stamp(m)
+
+    @staticmethod
+    def guess_stamp(m: Mod) -> str:
+        return f"{m.file_id}:{m.uploaded}:{m.source}:{m.nexus_id}"
+
+    # ---- duplicates
+    def duplicates(self, m: Mod) -> list[Mod]:
+        """Other mods whose files are all part of this one, usually the same
+        mod found in the game folder before it was downloaded from Nexus."""
+        mine = set(self.part_keys(m))
+        if not mine:
+            return []
+
+        def rank(x, keys):  # the copy to keep: linked to Nexus, then the bigger, then the newer
+            return (bool(x.nexus_id), len(keys), x.added)
+        out = []
+        for o in self.mods:
+            if o is m or (o.nexus_id and m.nexus_id and o.nexus_id != m.nexus_id):
+                continue
+            theirs = set(self.part_keys(o))
+            if theirs and theirs <= mine and rank(m, mine) > rank(o, theirs):
+                out.append(o)
+        return out
+
+    def duplicate_of(self, o: Mod) -> Mod | None:
+        """The mod that already contains all of this one's files, if any."""
+        return next((m for m in self.mods if m is not o and o in self.duplicates(m)), None)
+
+    def merge(self, m: Mod, others: list[Mod]) -> list[str]:
+        """Fold duplicate mods into `m`. Each profile keeps what it had on: the
+        parts that came from a mod that was on stay on, the others go off.
+        Their saved UE4SS settings move over too. Returns problems."""
+        others = [o for o in others if o in self.duplicates(m)]
+        if not others:
+            return []
+        keys = self.part_keys(m)
+        errs = []
+        for o in others:  # take them out of the game first, keeping their settings
+            if o.files or o.dirs:
+                self._ready()
+                self._undeploy(o)
+        for name, prof in self.profiles.items():
+            mods = prof.setdefault("mods", [])
+            off = set(self.parts_off(m, name)) if m.id in mods else set(keys)
+            touched = False
+            for o in others:
+                theirs = set(self.part_keys(o))
+                if o.id in mods:
+                    off -= theirs
+                    touched = True
+                    mods.remove(o.id)
+                else:
+                    off |= theirs
+            if touched and m.id not in mods:
+                mods.append(m.id)
+            if m.id in mods:
+                self._set_parts_off(m, off & set(keys), name)
+            for o in others:
+                prof.get("parts_off", {}).pop(o.id, None)
+        for o in others:  # their saved settings, per profile
+            src_root = self._dir(o) / "overlays"
+            for ov in (src_root.iterdir() if src_root.is_dir() else []):
+                shutil.copytree(ov, self._dir(m) / "overlays" / ov.name, dirs_exist_ok=True)
+            legacy = self._dir(o) / "overlay"
+            if legacy.is_dir():
+                shutil.copytree(legacy, self._dir(m) / "overlays" / "_shared", dirs_exist_ok=True)
+            if not m.nexus_id and o.nexus_id:
+                m.nexus_id = o.nexus_id
+            if not m.side and o.side:
+                m.side = o.side
+            shutil.rmtree(self._dir(o), ignore_errors=True)
+            self.mods.remove(o)
+            self._parts_cache.pop(o.id, None)
+            log.info("Merged %s into %s", o.name, m.name)
+        want = m.id in self.profiles.get(self.profile, {}).get("mods", [])
+        if m.files or m.dirs:
+            self._undeploy(m)
+        m.enabled = False
+        if want:
+            try:
+                self.set_enabled(m, True, remember=False)
+            except Problem as e:
+                errs.append(f"{m.name}: {e}")
+        self.save()
+        return errs
+
     def _owner(self, rel: str) -> str | None:
         low = rel.lower()
         return next((o.name for o in self.mods if any(f.lower() == low for f in o.files)), None)
@@ -595,6 +783,9 @@ class Manager:
     def _deploy(self, m: Mod):
         root = self._dir(m) / "files"
         plan, names, _ = analyse(root, m.name)
+        if len(self.part_keys(m)) > 1 and (off := set(self.parts_off(m))):  # parts switched off stay out
+            plan = [(src, dst) for src, dst in plan if part_key(dst) not in off]
+            names = [n for n in names if "ue4ss:" + n.lower() not in off]
         mods = self.path("Binaries", "Win64", "ue4ss", "Mods")
         for n in names:
             d = ci(mods, n)

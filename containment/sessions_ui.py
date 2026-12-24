@@ -125,12 +125,17 @@ class SessionsDialog(QDialog):
     def turn_off(self):
         s = self.cur()
         mods = [m for m in self.win.m.mods if m.id in s.suspect_ids and m.enabled]
-        names = ", ".join(m.name for m in mods)
+        parts = {m.id: dict((k, n) for k, n, _on in self.win.m.parts(m)).get(s.suspect_parts.get(m.id, ""))
+                 for m in mods}
+        names = ", ".join(f"the {parts[m.id]} part of {m.name}" if parts[m.id] else m.name for m in mods)
         if self.win.ask("Turn off likely causes", f"Turn off {names}? You can turn them back on one at a time to find "
                         "the one that crashes.", "Turn off"):
             def work(_p):
                 for m in mods:
-                    self.win.m.set_enabled(m, False)
+                    if parts[m.id]:
+                        self.win.m.set_part(m, s.suspect_parts[m.id], False)
+                    else:
+                        self.win.m.set_enabled(m, False)
             self.win.run(work, lambda _r: (self.win.say(f"Turned off {names}."), self.show_one()))
 
     def open_game_log(self):

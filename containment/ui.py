@@ -8,13 +8,14 @@ import subprocess
 import sys
 import time
 from collections import deque
+from html import escape
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QSize, QSocketNotifier, QStandardPaths, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (QApplication, QSizePolicy, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
-                               QButtonGroup, QComboBox, QInputDialog, QSplitter, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
+                               QButtonGroup, QCheckBox, QComboBox, QInputDialog, QSplitter, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
 from . import __version__, logo, nexus, steam
 from .browse import AccountDialog, BrowsePage
@@ -99,7 +100,11 @@ class Row(QWidget):
         a.set(m.name)
         a.setStyleSheet("font-weight:600" if m.enabled else f"font-weight:600; color:{DIM}")
         b = Elide("", "small")
-        b.set(" · ".join(x for x in (m.kind, f"v{m.version}" if m.version else "") if x))
+        parts = win.m.parts(m)
+        on_parts = sum(on for *_x, on in parts)
+        b.set(" · ".join(x for x in (m.kind, f"v{m.version}" if m.version else "",
+                                     f"{on_parts} of {len(parts)} parts on" if parts and on_parts < len(parts)
+                                     else "") if x))
         v.addWidget(a)
         v.addWidget(b)
         h.addWidget(sw)
@@ -344,8 +349,10 @@ class Window(QWidget):
         self.bis_crash.clicked.connect(lambda: self.bisect_answer(True))
         self.bis_fine.clicked.connect(lambda: self.bisect_answer(False))
         self.bis_stop.clicked.connect(self.stop_bisect)
+        self.bis_parts = QPushButton("Narrow down to a part")
+        self.bis_parts.clicked.connect(self.bisect_parts)
         br.addStretch()
-        for b in (self.bis_stop, self.bis_fine, self.bis_crash):
+        for b in (self.bis_stop, self.bis_parts, self.bis_fine, self.bis_crash):
             br.addWidget(b)
         bv.addWidget(self.bis_text)
         bv.addLayout(br)
@@ -396,6 +403,25 @@ class Window(QWidget):
         self.d_side_note.setObjectName("small")
         self.d_side_note.setWordWrap(True)
         self.d_side_note.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
+        self.d_merge = QFrame()
+        self.d_merge.setObjectName("panel")
+        self.d_merge.setStyleSheet(f"QFrame#panel {{ border-color:{AMBER}; }}")
+        mh = QHBoxLayout(self.d_merge)
+        mh.setContentsMargins(12, 8, 8, 8)
+        self.d_merge_text = QLabel()
+        self.d_merge_text.setWordWrap(True)
+        self.d_merge_btn = QPushButton("Merge")
+        self.d_merge_btn.setObjectName("primary")
+        self.d_merge_btn.clicked.connect(self.merge_current)
+        mh.addWidget(self.d_merge_text, 1)
+        mh.addWidget(self.d_merge_btn, 0, Qt.AlignVCenter)
+        self.d_merge.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
+        self.d_parts_lab = QLabel("Parts")
+        self.d_parts_lab.setStyleSheet("font-weight:600")
+        self.d_parts = QWidget()
+        self.d_parts_v = QVBoxLayout(self.d_parts)
+        self.d_parts_v.setContentsMargins(0, 0, 0, 0)
+        self.d_parts_v.setSpacing(4)
         self.d_files = QPlainTextEdit()
         self.d_files.setReadOnly(True)
         self.d_files.setLineWrapMode(QPlainTextEdit.NoWrap)
@@ -426,6 +452,9 @@ class Window(QWidget):
         sr.addWidget(self.d_side, 1)
         sv.addLayout(sr)
         sv.addWidget(self.d_side_note)
+        sv.addWidget(self.d_merge)
+        sv.addWidget(self.d_parts_lab)
+        sv.addWidget(self.d_parts)
         sv.addWidget(self.d_fix, 0, Qt.AlignLeft)
         sv.addWidget(self.d_files, 1)
         sv.addLayout(row)
@@ -690,6 +719,8 @@ class Window(QWidget):
 
             def done(mod):
                 QTimer.singleShot(0, self.learn_sides)
+                if mod and (dups := self.m.duplicates(mod)):
+                    QTimer.singleShot(0, lambda: self.offer_merge(mod, dups))
                 self.say(f"{mod.name} is ready. Switch it on under Installed." if mod and not mod.enabled else
                          f"{mod.name} is updated." if mod else "UE4SS is installed.")
                 self.browse.refresh_marks()
@@ -740,25 +771,39 @@ class Window(QWidget):
     def learn_sides(self, then=lambda: None):
         """Read where each Nexus-linked mod goes (players, server or both) from
         its mod page. Each page is read once per link."""
-        todo = [m for m in self.m.mods if m.nexus_id and m.side_checked != m.nexus_id]
+        todo = [m for m in self.m.mods if m.kind != "UE4SS loader" and (
+            (m.nexus_id and m.side_checked != m.nexus_id) or m.side_guess_stamp != self.m.guess_stamp(m))]
         if not todo:
             return then()
 
         def work(_p):
             out = []
             for m in todo:
-                try:
-                    info = self.nx.info(int(m.nexus_id))
-                except (Problem, ValueError):
-                    continue
-                text = nexus.plain(f"{info.get('summary') or ''}\n{info.get('description') or ''}")
-                out.append((m, m.nexus_id, sides.detect(text)))
+                said, category = None, self.m.extra.get("categories", {}).get(m.nexus_id, "")
+                if m.nexus_id and m.side_checked != m.nexus_id:
+                    try:
+                        info = self.nx.info(int(m.nexus_id))
+                        text = nexus.plain(f"{info.get('summary') or ''}\n{info.get('description') or ''}")
+                        said = sides.detect(text)
+                        category = (info.get("modCategory") or {}).get("name") or ""
+                    except (Problem, ValueError):
+                        pass
+                out.append((m, m.nexus_id, said, category))
             return out
 
         def ok(res):
-            for m, nid, (side, note) in res:
-                if m.nexus_id == nid:
-                    m.side_auto, m.side_note, m.side_checked = side, note, nid
+            cats = self.m.extra.setdefault("categories", {})
+            for m, nid, said, category in res:
+                if m.nexus_id != nid:
+                    continue
+                if said is not None:
+                    m.side_auto, m.side_note, m.side_checked = *said, nid
+                if category and nid:
+                    cats[nid] = category
+                try:
+                    self.m.guess_side(m, category)
+                except OSError:
+                    pass
             self.m.save()
             self.details()
             then()
@@ -934,16 +979,34 @@ class Window(QWidget):
         self.bis.setVisible(bool(b))
         if not b:
             return
+        parts_mode = b.get("mode") == "parts"
+        target = next((x for x in self.m.mods if x.id == b.get("mod")), None) if parts_mode else None
+        names = dict((k, n) for k, n, _on in self.m.parts(target)) if target else {}
         if b.get("done") is not None and "done" in b:
-            culprit = next((x.name for x in self.m.mods if x.id == b["done"]), "")
-            self.bis_text.setText(f"Found it: {culprit} is the mod that crashes the game." if culprit else
-                                  "That didn't narrow it to one mod. The crash may need two mods together, or not "
-                                  "come from a mod at all.")
-            self.bis_crash.setText("Turn it off, put the rest back")
-            self.bis_fine.setText("Put everything back")
             self.bis_stop.hide()
-            self.bis_crash.setVisible(bool(culprit))
+            if parts_mode:
+                part = names.get(b["done"], "")
+                self.bis_text.setText(f"Found it: the {part} part of {target.name if target else 'the mod'} crashes the "
+                                      "game." if part else "That didn't narrow it to one part. The crash may need two "
+                                      "parts together.")
+                self.bis_crash.setText("Turn that part off, put the rest back")
+                self.bis_parts.hide()
+                self.bis_crash.setVisible(bool(part))
+            else:
+                mod = next((x for x in self.m.mods if x.id == b["done"]), None)
+                self.bis_text.setText(f"Found it: {mod.name} is the mod that crashes the game." if mod else
+                                      "That didn't narrow it to one mod. The crash may need two mods together, or not "
+                                      "come from a mod at all.")
+                self.bis_crash.setText("Turn it off, put the rest back")
+                self.bis_crash.setVisible(bool(mod))
+                many = bool(mod) and sum(on for *_x, on in self.m.parts(mod)) > 1
+                self.bis_parts.setVisible(many)
+                if many:
+                    self.bis_text.setText(self.bis_text.text() + " It has several parts, so you can also find out "
+                                          "which part, and keep the rest.")
+            self.bis_fine.setText("Put everything back")
             return
+        self.bis_parts.hide()
         self.bis_stop.show()
         self.bis_crash.show()
         self.bis_crash.setText("It crashed")
@@ -952,7 +1015,8 @@ class Window(QWidget):
         hint = ("Your last game crashed, so press “It crashed”." if last and last.result == "crashed" else
                 "Your last game closed normally. If it got past where it used to crash, press “It worked fine”."
                 if last and last.result == "clean" else "Play until you'd normally crash, then tell Containment how it went.")
-        self.bis_text.setText(f"Finding the crashing mod — test {b['round']}, about {bisect.rounds_left(b)} more to go. "
+        what = f"the crashing part of {target.name}" if target else "the crashing mod"
+        self.bis_text.setText(f"Finding {what} — test {b['round']}, about {bisect.rounds_left(b)} more to go. "
                               f"{len(b['candidates'])} suspects left, {len(b['testing'])} of them on for this test. "
                               + hint)
 
@@ -1100,7 +1164,6 @@ class Window(QWidget):
                    "extras:")
         t.setWordWrap(True)
         v.addWidget(t)
-        from PySide6.QtWidgets import QCheckBox
         ini = QCheckBox("Its own game settings (graphics, sound, keybinds)")
         sav = QCheckBox("Its own worlds")
         ini.setChecked(bool(p.get("own_ini")))
@@ -1260,6 +1323,22 @@ class Window(QWidget):
             self.say("Found it." if "done" in b else "Switched mods for the next test. Play again.")
         self.run(lambda _p: bisect.answer(self.m, crashed), done)
 
+    def bisect_parts(self):
+        b = bisect.state(self.m)
+        mod = next((x for x in self.m.mods if b and x.id == b.get("done")), None)
+        if not mod:
+            return
+
+        def work(_p):
+            bisect.finish(self.m, False)    # everything back as it was…
+            return bisect.start_parts(self.m, mod)  # …then test that mod's parts
+
+        def done(b):
+            b["since"] = time.time()
+            self.m.save()
+            self.say(f"Now testing the parts of {mod.name}. Play, then answer in the box above your mods.")
+        self.run(work, done)
+
     def stop_bisect(self):
         if self.ask("Stop", "Stop looking and put every mod back as it was?", "Stop"):
             self.run(lambda _p: bisect.finish(self.m, False), lambda _r: self.say("Put all your mods back."))
@@ -1335,6 +1414,7 @@ class Window(QWidget):
         self.d_link.setText("Change Nexus link…" if m and m.nexus_id else "Link to Nexus…")
         self.d_cfg.setVisible(bool(m and m.dirs and self.m.game and any((self.m.game / d).exists() for d in m.dirs)))
         self.d_fix.setVisible(bool(m and m.enabled and self.m.active and self.m.missing(m)))
+        self.fill_parts(m)
         show_side = bool(m) and m.kind != "UE4SS loader"
         for w in (self.d_side, self.d_side_lab, self.d_side_note):
             w.setVisible(show_side)
@@ -1371,11 +1451,71 @@ class Window(QWidget):
             self.d_files.setPlainText("In the library:\n" + "\n".join(
                 sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file())[:500]))
 
+    def fill_parts(self, m):
+        while self.d_parts_v.count():
+            w = self.d_parts_v.takeAt(0).widget()
+            if w:
+                w.deleteLater()
+        parts = self.m.parts(m) if m else []
+        self.d_parts_lab.setVisible(bool(parts))
+        self.d_parts.setVisible(bool(parts))
+        for key, name, on in parts:
+            cb = QCheckBox(name)
+            cb.setChecked(on)
+            cb.setToolTip("Switch this part of the mod on or off. Your choice is kept through updates, per profile.")
+            cb.setEnabled(not bisect.state(self.m))  # the crash finder is switching parts
+            cb.toggled.connect(lambda v, k=key, n=name: self.act(lambda: self.m.set_part(m, k, v),
+                                                                 f"{n} is {'on' if v else 'off'}."))
+            self.d_parts_v.addWidget(cb)
+        dups = self.m.duplicates(m) if m else []
+        into = None if dups or not m else self.m.duplicate_of(m)
+        self.d_merge.setVisible(bool(dups or into))
+        if dups:
+            names = ", ".join(f"<b>{escape(d.name)}</b>" for d in dups)
+            self.d_merge_text.setText(f"{names} {'have' if len(dups) > 1 else 'has'} the same files as part of this "
+                                      "mod. Merge them in to keep one copy; what they had on or off carries over to "
+                                      "this mod's parts.")
+            self.d_merge_btn.setText("Merge into this mod")
+        elif into:
+            self.d_merge_text.setText(f"Its files are part of <b>{escape(into.name)}</b>, which you also have. Merge "
+                                      "it in to keep one copy; whether it's on carries over to that mod's parts.")
+            self.d_merge_btn.setText(f"Merge into {into.name}" if len(into.name) < 28 else "Merge")
+        self._merge_target = (m, dups) if dups else (into, [m]) if into else None
+
+    def offer_merge(self, mod, dups):
+        names = ", ".join(d.name for d in dups)
+        if self.ask("Same mod twice", f"{mod.name} has the same files as {names}, which you already have. Merge "
+                    f"{'them' if len(dups) > 1 else 'it'} into {mod.name}? You keep one copy, and what was on or "
+                    f"off carries over to {mod.name}'s parts.", "Merge"):
+            self._merge_target = (mod, dups)
+            self.merge_current()
+
+    def select(self, mod):
+        self.fill()
+        for i in range(self.list.count()):
+            if self.list.item(i).data(Qt.UserRole) == mod.id:
+                self.list.setCurrentRow(i)
+                break
+
+    def merge_current(self):
+        if not getattr(self, "_merge_target", None):
+            return
+        target, others = self._merge_target
+        names = ", ".join(o.name for o in others)
+
+        def done(errs):
+            self.select(target)
+            self.say(f"Merged {names} into {target.name}.")
+            if errs:
+                self.error("Merged, but some mods couldn't be switched on:\n\n" + "\n".join(errs))
+        self.run(lambda _p: self.m.merge(target, others), done)
+
     def fill_side(self, m):
-        auto = m.side_auto or "both"
+        auto = m.side_auto or m.side_guess or "both"
         self.d_side.blockSignals(True)
         self.d_side.clear()
-        self.d_side.addItem(f"Automatic: {sides.LABELS[auto]}", "")
+        self.d_side.addItem(f"Automatic: {sides.LABELS[auto]}" + (" (guess)" if not m.side_auto and m.side_guess
+                                                                 else ""), "")
         for k, v in sides.LABELS.items():
             self.d_side.addItem(v, k)
         self.d_side.setCurrentIndex(max(0, self.d_side.findData(m.side)))
@@ -1384,6 +1524,9 @@ class Window(QWidget):
             note = "Set by you. Pick Automatic to go back to what its Nexus page says."
         elif m.side_auto:
             note = f"From its Nexus page: “{m.side_note}”"
+        elif m.side_guess:
+            why = "its Nexus page doesn't say" if m.nexus_id else "it isn't linked to Nexus"
+            note = f"A guess: {why}, but {m.side_guess_why}. Change it if that's wrong."
         elif m.nexus_id and m.side_checked == m.nexus_id:
             note = "Its Nexus page doesn't say, so it's treated as needed on the server and every player's PC."
         elif m.nexus_id:

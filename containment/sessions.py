@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from . import __version__
-from .core import Manager
+from .core import Manager, part_key, part_name
 from .logs import log, log_dir
 from .scan import game_log, read_logs
 from .steam import APP_ID, Block, game_build, game_running, read_launch_options, steam_roots, vdf_parse
@@ -39,6 +39,7 @@ class Session:
     dumps: list = field(default_factory=list)
     ue4ss_errors: list = field(default_factory=list)
     suspect_ids: list = field(default_factory=list)
+    suspect_parts: dict = field(default_factory=dict)  # mod id -> the part to blame, for mods with parts
     seen: bool = False
 
     @property
@@ -222,6 +223,7 @@ class Tracker:
     def suspects(self, s: Session) -> list[str]:
         out, ids = [], []
         s.suspect_ids = ids
+        s.suspect_parts = {}
         if s.result != "crashed":
             return out
         blob = (s.reason + "\n" + "\n".join(s.callstack)).lower()
@@ -229,11 +231,25 @@ class Tracker:
         assets = crash_assets(s.reason)
         if assets and self.m.game:
             for x in s.mods:
-                hit = carries(self.m.game, x["files"], assets)
-                if hit:
-                    out.append(f"{x['name']}: contains {hit}, the game file named in the crash. A mod made for an "
-                               "older version of the game often crashes this way.")
-                    ids.append(x["id"])
+                paths = []
+                lib = self.m.library / x["id"] / "files"
+                for rel in x["files"]:
+                    p = self.m.game / rel
+                    if not p.is_file() and lib.is_dir():  # switched off or merged since: use the library copy
+                        p = next((q for q in lib.rglob(Path(rel).name) if q.is_file()), p)
+                    paths.append(p)
+                asset, where = carries_at(paths, assets)
+                if not asset:
+                    continue
+                keys = {part_key(tuple(rel.split("/"))) for rel in x["files"]} - {None}
+                who = x["name"]
+                if len(keys) > 1:  # name the part, so only that part needs switching off
+                    dst = ("Content", "Paks", where.name)
+                    s.suspect_parts[x["id"]] = part_key(dst)
+                    who = f"{x['name']} — {part_name(dst)} part"
+                out.append(f"{who}: contains {asset}, the game file named in the crash. A mod made for an older "
+                           "version of the game often crashes this way.")
+                ids.append(x["id"])
         if not ids and re.search(r"ObjectSerializationError|Bad name index|Bad export index|serial size mismatch",
                                  s.reason, re.I):
             out.append("This error usually comes from a pak mod made for an older version of Abiotic Factor. "
@@ -383,9 +399,13 @@ def crash_assets(reason: str) -> list[str]:
 
 def carries(game: Path, files: list[str], assets: list[str], limit: int = 2 << 30) -> str:
     """The first of `assets` that appears inside the mod's pak files, or ""."""
+    return carries_at([game / rel for rel in files], assets, limit)[0]
+
+
+def carries_at(paths: list[Path], assets: list[str], limit: int = 2 << 30) -> tuple[str, Path | None]:
+    """(asset, the pak file it's in) for the first of `assets` found, or ("", None)."""
     wants = [(a, a.lower().encode()) for a in assets]
-    for rel in files:
-        p = game / rel
+    for p in paths:
         if p.suffix.lower() not in PAK_FILES or not p.is_file() or p.stat().st_size > limit:
             continue
         try:
@@ -395,8 +415,8 @@ def carries(game: Path, files: list[str], assets: list[str], limit: int = 2 << 3
                     buf = (tail + chunk).lower()
                     for a, w in wants:
                         if w in buf:
-                            return a
+                            return a, p
                     tail = buf[-256:]
         except OSError:
             continue
-    return ""
+    return "", None

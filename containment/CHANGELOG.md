@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.6
+- **Parts.** Mods with more than one set of pak files or more than one UE4SS folder list each part with its own switch, so you can turn off a broken part and keep the rest. Parts are remembered through updates and per profile.
+- **No more duplicates.** When a Nexus mod has the same files as mods Containment found in your game folder, it offers to merge them into one. What was on or off carries over to the parts. Downloads offer this straight away; for mods you already have, use **Merge** in the mod's details.
+- **Crash reports name the part** to blame, and **Turn off likely causes** turns off just that part.
+- **The crash finder can narrow a mod down to a part**: when it finds a mod with several parts, press **Narrow down to a part**.
+- **Better guesses for where a mod goes** when its Nexus page doesn't say: from the files inside it (interface and sound files mean players' PCs only, game data means server and players), then its Nexus category. Guesses are marked as guesses, and the server window marks mods whose page doesn't say as **not stated**.
+
 ## 0.5.5
 - **Server sync knows which mods belong on the server.** Containment reads each Nexus mod page for what the author says about multiplayer ("don't install on a dedicated server", "only the host needs it", "install on both") and sorts mods into players' PCs only, server only, or server and players.
 - Mods for players' PCs only are left out when sending mods to a server. Mods whose page doesn't say are still sent, since most need to be on the server and every player's PC. You can still tick or untick any mod.

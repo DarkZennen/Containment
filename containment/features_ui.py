@@ -376,16 +376,18 @@ class ServersDialog(QDialog):
             if it.blocked:
                 st, col = "Can't go: " + it.blocked, AMBER
             elif not it.send:
-                st = ("Players' PCs only" + (" (set by you)" if it.how == "you" else "") if it.side == "client"
-                      else "Left out")
+                st = ("Players' PCs only" + (" (set by you)" if it.how == "you" else " (guess)"
+                                             if it.how in sides.GUESSES else "") if it.side == "client" else "Left out")
                 col = ""
             else:
                 st = "On the server" if it.mod_id in on_server else "Will be sent"
                 if it.side == "server":
                     st += " · server only"
+                if it.how in sides.GUESSES:
+                    st += " · not stated"  # the page doesn't say; worth checking before sending
                 col = GREEN if it.mod_id in on_server else ""
             lab = label(st, "small", color=col)
-            if it.side == "client" or it.how == "nexus":
+            if it.side == "client" or it.how != "guess":
                 cb.setToolTip(f"Where it goes: {sides.LABELS[it.side]} ({sides.HOW[it.how]}). Change it in the mod's "
                               "details under Installed.")
             line.addWidget(cb, 1)
@@ -395,10 +397,9 @@ class ServersDialog(QDialog):
             bl.addWidget(label("That profile has no mods on.", "dim"))
         sc.setWidget(body)
         self.rv.addWidget(sc, 1)
-        self.rv.addWidget(label("Mods whose Nexus page says they're for players' PCs only are left out. Mods that "
-                                "don't say are sent, since most need to be on the server and every player's PC. "
-                                "Change where a mod goes in its details under Installed, or tick and untick here.",
-                                "small"))
+        self.rv.addWidget(label("Mods for players' PCs only are left out. “Not stated” means the mod's Nexus page "
+                                "doesn't say, so Containment guessed from what's inside it; check those. Change where "
+                                "a mod goes in its details under Installed, or tick and untick here.", "small"))
 
     def toggle(self, s, mod_id, on):
         skip, force = s.setdefault("skip", []), s.setdefault("force", [])

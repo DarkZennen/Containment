@@ -19,8 +19,19 @@ def rounds_left(b: dict) -> int:
     return max(1, math.ceil(math.log2(max(2, len(b["candidates"])))))
 
 
+def _mod(m: Manager, b: dict):
+    mod = next((x for x in m.mods if x.id == b.get("mod")), None)
+    if mod is None:
+        raise Problem("The mod being narrowed down isn't installed any more.")
+    return mod
+
+
 def _apply(m: Manager, b: dict):
     on = set(b["innocent"]) | set(b["testing"])
+    if b.get("mode") == "parts":  # one mod's parts; the parts that were already off stay off
+        mod = _mod(m, b)
+        m._apply_parts(mod, set(b["before"]) | (set(b["all"]) - on))
+        return
     errs = []
     for mod in m.mods:
         if mod.id not in b["start"]:
@@ -48,6 +59,22 @@ def start(m: Manager, only: list[str] | None = None) -> dict:
     _apply(m, b)
     m.save()
     log.info("Crash finder started with %d suspects", len(ids))
+    return b
+
+
+def start_parts(m: Manager, mod) -> dict:
+    """Narrow a crash down to one part of a mod (a set of pak files or a UE4SS folder)."""
+    if not m.active or not mod.enabled:
+        raise Problem(f"Turn {mod.name} on (and Mods active) before narrowing it down.")
+    parts = [k for k, _n, on in m.parts(mod) if on]
+    if len(parts) < 2:
+        raise Problem(f"{mod.name} needs at least two parts switched on to narrow down.")
+    b = {"mode": "parts", "mod": mod.id, "before": m.parts_off(mod), "all": parts, "start": [],
+         "candidates": parts, "innocent": [], "testing": parts[: len(parts) // 2], "round": 1}
+    m.extra["bisect"] = b
+    _apply(m, b)
+    m.save()
+    log.info("Crash finder started on the %d parts of %s", len(parts), mod.name)
     return b
 
 
@@ -80,6 +107,12 @@ def finish(m: Manager, turn_off_culprit: bool):
         return
     culprit = b.get("done") if turn_off_culprit else ""
     m.extra.pop("bisect", None)
+    if b.get("mode") == "parts":
+        mod = _mod(m, b)
+        m._apply_parts(mod, set(b["before"]) | ({culprit} if culprit else set()))
+        m.save()
+        log.info("Crash finder finished on %s%s", mod.name, f"; turned off part {culprit}" if culprit else "")
+        return
     errs = []
     for mod in m.mods:
         want = mod.id in b["start"] and mod.id != culprit

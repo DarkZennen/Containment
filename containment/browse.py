@@ -355,8 +355,12 @@ class BrowsePage(QWidget):
                 v.addLayout(row)
 
         side, said = sides.detect(nexus.plain(f"{m.get('summary') or ''}\n{m.get('description') or ''}"))
+        cat = (m.get("modCategory") or {}).get("name") or ""
+        guess = "" if side else sides.from_category(cat)
         text("Where it goes").setStyleSheet("font-weight:600; padding-top:8px")
-        text(sides.LABELS[side or "both"] + ("" if side else " (the page doesn't say, so assume everyone needs it)"))
+        text(sides.LABELS[side] if side else
+             f"Probably {sides.LABELS[guess].lower()} (the page doesn't say; guessed from its “{cat}” category)"
+             if guess else "Server and players (the page doesn't say, so assume everyone needs it)")
         if said:
             text(f"“{said}”", "small")
 
