@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFram
                                QScrollArea, QSplitter, QStackedWidget, QTabWidget, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget, QButtonGroup)
 
-from . import backups, configs, server, share, sides
+from . import backups, configs, panel as panels, server, serverfind, share, sides
 from .steam import Problem
 from .widgets import AMBER, DIM, GREEN, RED, FitDialog
 
@@ -359,6 +359,25 @@ class ServersDialog(QDialog):
                                  "UE4SS on the server with the version.dll loader.") if ok else
                                 "Can't reach this folder right now. Is the share mounted?", "small",
                                 color="" if ok else AMBER))
+        pn = panels.load(self.m.data, s)
+        prow = QHBoxLayout()
+        if pn:
+            prow.addWidget(label(f"Game panel connected (server {pn.id}). Containment can restart this server and test "
+                                 "which mod crashes it.", "small"), 1)
+            fb = QPushButton("Find the crashing mod…")
+            fb.setEnabled(ok)
+            fb.clicked.connect(lambda: self.find_crash(s))
+            prow.addWidget(fb)
+            cb2 = QPushButton("Change…")
+            cb2.clicked.connect(lambda: self.connect_panel(s))
+            prow.addWidget(cb2)
+        else:
+            prow.addWidget(label("Connect your game panel (Pelican or Pterodactyl) to restart this server from here "
+                                 "and find a mod that crashes it.", "small"), 1)
+            c = QPushButton("Connect game panel…")
+            c.clicked.connect(lambda: self.connect_panel(s))
+            prow.addWidget(c)
+        self.rv.addLayout(prow)
         row = QHBoxLayout()
         row.addWidget(QLabel("Mods from profile"))
         prof = QComboBox()
@@ -416,6 +435,31 @@ class ServersDialog(QDialog):
         self.rv.addWidget(label("Mods for players' PCs only are left out. “Not stated” means the mod's Nexus page "
                                 "doesn't say, so Containment guessed from what's inside it; check those. Change where "
                                 "a mod goes in its details under Installed, or tick and untick here.", "small"))
+
+    def restart(self, s, pn):
+        def work(_p):
+            pn.stop()
+            pn.power("start")
+        self.win.background(work, lambda _r: self.win.say(f"{s['name']} is restarting."), self.win.error)
+        self.win.say(f"Restarting {s['name']}…")
+
+    def connect_panel(self, s):
+        d = PanelDialog(self, s)
+        if d.exec():
+            self.show_one()
+
+    def find_crash(self, s):
+        pn = panels.load(self.m.data, s)
+        if not pn:
+            return self.connect_panel(s)
+        n = sum(1 for it in server.plan(self.m, s) if it.send and not it.blocked)
+        if not self.win.ask("Find the crashing mod", f"Containment will restart {s['name']} about "
+                            f"{1 + max(1, (n - 1).bit_length())} times with different sets of its {n} mods, watching "
+                            "its log each time. Each restart takes a few minutes, and players can't join while it "
+                            "runs. Your choices of what to send aren't changed until the end.", "Start"):
+            return
+        ServerFinderDialog(self, s, pn).exec()
+        self.show_one()
 
     def check_server(self, s, quiet=False):
         """Compare the server's mod files with Containment's copies, and show it per mod."""
@@ -514,7 +558,11 @@ class ServersDialog(QDialog):
                    "Restart the server to load them.")
             self.win.say(msg)
             self.show_one()
+            pn = panels.load(self.m.data, s)
             if not r.notes:
+                if pn and r.copied + r.removed and self.win.ask("Restart server", msg.replace(
+                        "Restart the server to load them.", "Restart it now so it loads them?"), "Restart server"):
+                    self.restart(s, pn)
                 return
             b = QMessageBox(QMessageBox.NoIcon, "Sent to " + s["name"], msg, parent=self)
             b.setInformativeText("\n\n".join(r.notes) + (
@@ -771,3 +819,159 @@ class ConfigDialog(QDialog):
 
     def accept(self):
         self.reject()
+
+
+# ---------------------------------------------------------------- game panel
+class PanelDialog(FitDialog):
+    """Connect a server to its Pelican or Pterodactyl panel with a client API key."""
+
+    def __init__(self, parent, s):
+        super().__init__(parent)
+        self.s, self.m, self.win = s, parent.m, parent.win
+        self.setWindowTitle("Connect game panel")
+        self.setMinimumWidth(560)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(22, 20, 22, 18)
+        v.setSpacing(10)
+        v.addWidget(label("Containment uses your game panel to stop and start this server. Make an API key in the "
+                          "panel: in Pelican, your account → API Keys → Create; in Pterodactyl, Account → API "
+                          "Credentials. The key is stored only on this computer, readable only by you."))
+        info = s.get("panel") or {}
+        self.url = QLineEdit(info.get("url", ""))
+        self.url.setPlaceholderText("Panel address, like http://192.168.1.10:8012")
+        self.key = QLineEdit()
+        self.key.setEchoMode(QLineEdit.Password)
+        self.key.setPlaceholderText("API key")
+        self.ident = QLineEdit(info.get("id") or panels.guess_id(s["path"]))
+        self.ident.setPlaceholderText("Server id (the short code in the server's address in the panel)")
+        for w, t in ((self.url, "Address"), (self.key, "API key"), (self.ident, "Server id")):
+            r = QHBoxLayout()
+            lab = QLabel(t)
+            lab.setMinimumWidth(80)
+            r.addWidget(lab)
+            r.addWidget(w, 1)
+            v.addLayout(r)
+        v.addWidget(label("Tip: if the panel's public address goes through Cloudflare, use its address on your home "
+                          "network instead.", "small"))
+        self.note = label("", "small")
+        v.addWidget(self.note)
+        row = QHBoxLayout()
+        row.addStretch()
+        c = QPushButton("Cancel")
+        c.clicked.connect(self.reject)
+        self.ok = QPushButton("Connect")
+        self.ok.setObjectName("primary")
+        self.ok.clicked.connect(self.test)
+        row.addWidget(c)
+        row.addWidget(self.ok)
+        v.addLayout(row)
+
+    def test(self):
+        url, key, ident = self.url.text().strip().rstrip("/"), self.key.text().strip(), self.ident.text().strip()
+        if not url.startswith(("http://", "https://")):
+            url = "http://" + url
+        if not (url and key and ident):
+            self.note.setText("Fill in all three.")
+            return
+        self.ok.setEnabled(False)
+        self.note.setText("Checking…")
+        p = panels.Panel(url, key, ident)
+
+        def ok(name):
+            panels.save_key(self.m.data, url, ident, key)
+            self.s["panel"] = {"url": url, "id": ident}
+            self.m.save()
+            self.win.say(f"Connected to “{name}” on the game panel.")
+            self.accept()
+
+        def bad(e):
+            self.ok.setEnabled(True)
+            self.note.setText(e)
+            self.note.setStyleSheet(f"color:{AMBER}")
+        self.win.background(lambda _p: p.name(), ok, bad)
+
+
+class ServerFinderDialog(FitDialog):
+    """Runs the server crash finder and shows what it's doing."""
+
+    def __init__(self, parent, s, pn):
+        super().__init__(parent)
+        self.s, self.m, self.win, self.pn = s, parent.m, parent.win, pn
+        self.run, self.done = serverfind.Run(), False
+        self.setWindowTitle(f"Finding the crashing mod — {s['name']}")
+        self.resize(640, 460)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(22, 20, 22, 18)
+        v.setSpacing(10)
+        self.head = label("Starting…", "h2")
+        v.addWidget(self.head)
+        self.text = QPlainTextEdit()
+        self.text.setReadOnly(True)
+        v.addWidget(self.text, 1)
+        row = QHBoxLayout()
+        self.b_out = QPushButton("Leave it off the server")
+        self.b_out.setObjectName("primary")
+        self.b_back = QPushButton("Put everything back")
+        self.b_stop = QPushButton("Stop")
+        self.b_out.clicked.connect(lambda: self.wrap_up(True))
+        self.b_back.clicked.connect(lambda: self.wrap_up(False))
+        self.b_stop.clicked.connect(self.stop)
+        self.b_out.hide()
+        self.b_back.hide()
+        row.addStretch()
+        for b in (self.b_stop, self.b_back, self.b_out):
+            row.addWidget(b)
+        v.addLayout(row)
+        self.timer = QTimer(self, interval=500, timeout=self.refresh)
+        self.timer.start()
+        self.win.background(lambda _p: serverfind.find(self.m, self.s, self.pn, self.run), self.found, self.failed)
+
+    def refresh(self):
+        lines = "\n".join(self.run.notes)
+        if lines != self.text.toPlainText():
+            self.text.setPlainText(lines)
+            self.text.verticalScrollBar().setValue(self.text.verticalScrollBar().maximum())
+        if not self.done and self.run.rounds:
+            self.head.setText(f"Test {self.run.round} of about {self.run.rounds}")
+
+    def found(self, run):
+        self.done = True
+        self.refresh()
+        name = next((x.name for x in self.m.mods if x.id == run.culprit), "")
+        self.head.setText(f"Found it: {name}" if run.outcome == "found" else "Done")
+        self.b_stop.hide()
+        self.b_out.setVisible(run.outcome == "found")
+        self.b_back.show()
+
+    def failed(self, e):
+        self.done = True
+        self.run.say(e)
+        self.refresh()
+        self.head.setText("Stopped")
+        self.b_stop.hide()
+        self.b_back.show()
+
+    def stop(self):
+        self.run.stop = True
+        self.b_stop.setEnabled(False)
+        self.run.say("Stopping after this step…")
+
+    def wrap_up(self, leave_out):
+        for b in (self.b_out, self.b_back):
+            b.setEnabled(False)
+        self.run.say("Putting the server's mods back" + (" without that one" if leave_out else "") +
+                     " and starting it…")
+
+        def ok(_r):
+            self.run.say("Done. The server is starting.")
+            self.refresh()
+            self.accept()
+        self.win.background(lambda _p: serverfind.finish(self.m, self.s, self.pn, self.run, leave_out), ok,
+                            lambda e: (self.run.say(e), self.refresh(), [b.setEnabled(True) for b in
+                                                                         (self.b_out, self.b_back)]))
+
+    def reject(self):
+        if not self.done:
+            self.stop()
+            return  # wait for the step to finish; Put everything back appears then
+        super().reject()

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+### New
+- **Connect a dedicated server to its game panel** (Pelican or Pterodactyl). In Dedicated servers, choose *Connect game panel…* and enter the panel's address, an API key you make in the panel, and the server's id (filled in for you when the folder name has it). The key is stored only on your computer, readable only by you.
+- **Find the mod that crashes your server.** With the panel connected, *Find the crashing mod…* restarts the server with different sets of its mods and watches its log each time, halving the suspects until one is left. It first starts the server with none of your mods, to make sure the crash comes from them at all. At the end you can leave the culprit off the server or put everything back; either way the server is started again.
+- After sending mods to a connected server, Containment offers to restart it so it loads them.
+
 ## 0.5.9
 - **Server sync now respects mod parts.** Parts you switched off (like Better Boxy's Boxy Awareness) were still being sent to dedicated servers, which could crash them. They're left out now, and a part that's on the server but switched off is taken off at the next send. The server list says which parts are left out.
 

@@ -104,3 +104,40 @@ def test_send_button_sends(env, app, tmp_path, monkeypatch):
             break
     assert (r / "Content/Paks/A_P.pak").exists()
     d.close(); w.close()
+
+
+def test_server_crash_finder_window(env, app, tmp_path, monkeypatch):
+    import functools
+    from containment.ui import Window
+    from containment import features_ui as F, server as SV, serverfind, panel as P
+    import test_features as T
+    from test_serverfind import FakePanel
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1"); monkeypatch.setenv("no_proxy", "127.0.0.1")
+    a, b, c = T.three(env)
+    for x in (a, c):
+        env.m.set_enabled(x, True)
+    r = T.server(tmp_path); s = SV.add_server(env.m, r)
+    fake = FakePanel(r, crashes_with=lambda paks: "C_P.pak" in paks)
+    monkeypatch.setattr(serverfind, "find", functools.partial(serverfind.find, settle=0, poll=0.01))
+    w = Window(env.m); w.show()
+    pd = F.PanelDialog(F.ServersDialog(w), s)
+    pd.url.setText(fake.url); pd.key.setText("good"); pd.ident.setText("1fc526ca")
+    pd.test()
+    for _ in range(100):
+        app.processEvents(); time.sleep(0.02)
+        if s.get("panel"):
+            break
+    assert s["panel"]["id"] == "1fc526ca" and P.load(env.m.data, s).key == "good"
+    d = F.ServerFinderDialog(F.ServersDialog(w), s, P.load(env.m.data, s)); d.show()
+    for _ in range(300):
+        app.processEvents(); time.sleep(0.02)
+        if d.done:
+            break
+    assert d.run.culprit == c.id and d.b_out.isVisibleTo(d), "\n".join(d.run.notes)
+    d.wrap_up(True)
+    for _ in range(200):
+        app.processEvents(); time.sleep(0.02)
+        if fake.state == "running" and c.id in s.get("skip", []):
+            break
+    assert c.id in s["skip"] and not (r / "Content/Paks/C_P.pak").exists() and fake.state == "running"
+    w.close()

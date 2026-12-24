@@ -79,7 +79,9 @@ def add_server(m: Manager, path: Path, name: str = "") -> dict:
     return s
 
 
-def plan(m: Manager, s: dict) -> list[Item]:
+def plan(m: Manager, s: dict, only: set | None = None) -> list[Item]:
+    """What would go to the server. `only` (mod ids) overrides the usual choice,
+    for the server crash finder's test rounds."""
     root = Path(s["path"])
     ue = has_ue4ss(root)
     ids = m.profiles.get(s["profile"], {}).get("mods", [])
@@ -88,6 +90,8 @@ def plan(m: Manager, s: dict) -> list[Item]:
         side, how = sides.effective(mod)
         # Mods for players' PCs stay off the server unless the user ticked one on.
         send = mod.id in s.get("force", []) if side == "client" else mod.id not in s.get("skip", [])
+        if only is not None:
+            send = mod.id in only
         it = Item(mod.id, mod.name, mod.kind, send, side=side, how=how)
         try:
             pl, names, _ = analyse(m.library / mod.id / "files", mod.name)
@@ -119,7 +123,7 @@ class Result:
     clashes: dict = field(default_factory=dict)   # mod id -> files already there that Containment didn't put there
 
 
-def sync(m: Manager, s: dict, take_over=()) -> Result:
+def sync(m: Manager, s: dict, take_over=(), only: set | None = None) -> Result:
     """Make the server's mods match the plan.
 
     Files already on the server that Containment didn't put there are left
@@ -128,7 +132,7 @@ def sync(m: Manager, s: dict, take_over=()) -> Result:
     replaced). A mod folder that was already there is never recorded as
     Containment's, so it's never deleted wholesale."""
     try:
-        return _sync(m, s, set(take_over))
+        return _sync(m, s, set(take_over), only)
     except PermissionError as e:
         where = Path(e.filename).parent if e.filename else Path(s["path"])
         raise Problem(f"Containment isn't allowed to write to {where} on the server. The server's own files usually "
@@ -137,13 +141,13 @@ def sync(m: Manager, s: dict, take_over=()) -> Result:
                       "Binaries/Win64/ue4ss/Mods folders, or connect with an account that owns them.") from None
 
 
-def _sync(m: Manager, s: dict, take_over: set) -> Result:
+def _sync(m: Manager, s: dict, take_over: set, only: set | None = None) -> Result:
     root = Path(s["path"])
     if not server_root(root):
         raise Problem(f"Can't reach the server folder {root}. Is the share mounted?")
     if running_here():
         raise Problem("The dedicated server is running on this computer. Stop it first; it only loads mods when it starts.")
-    items = plan(m, s)
+    items = plan(m, s, only)
     want: dict[str, Path] = {}
     want_dirs: dict[str, list[str]] = {}
     res = Result()
