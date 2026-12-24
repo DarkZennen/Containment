@@ -393,6 +393,8 @@ class ServersDialog(QDialog):
                     st += " · server only"
                 if it.how in sides.GUESSES:
                     st += " · not stated"  # the page doesn't say; worth checking before sending
+                if it.parts_off:
+                    st += " · without " + ", ".join(it.parts_off)
                 col = GREEN if it.mod_id in on_server else ""
             lab = label(st, "small", color=col)
             if it.side == "client" or it.how != "guess":
@@ -433,8 +435,9 @@ class ServersDialog(QDialog):
                 if st == "blocked" or it.blocked:
                     continue
                 if it.send:
+                    without = (" · without " + ", ".join(it.parts_off)) if it.parts_off else ""
                     text, col = {
-                        "same": (f"On the server · {ver}same as yours", GREEN),
+                        "same": (f"On the server · {ver}same as yours{without}", GREEN),
                         "different": ("Different version on the server", AMBER),
                         "partial": ("Partly on the server", AMBER),
                         "missing": ("Not on the server yet", ""),

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.9
+- **Server sync now respects mod parts.** Parts you switched off (like Better Boxy's Boxy Awareness) were still being sent to dedicated servers, which could crash them. They're left out now, and a part that's on the server but switched off is taken off at the next send. The server list says which parts are left out.
+
 ## 0.5.8
 - Fixed **Send mods to server** failing with "TypeError: 'bool' object is not iterable" in 0.5.7. Nothing was sent when it failed.
 

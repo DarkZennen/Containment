@@ -107,3 +107,20 @@ def test_guess_side_from_contents(env):
     plain = m.add(mkzip(env.dl / "Mystery.zip", {"Mystery_P.utoc": b"\0x\0", "Mystery_P.pak": "p" * 400}))
     m.guess_side(plain, "Gameplay")
     assert (plain.side_guess, plain.side_guess_how) == ("both", "category")
+
+
+def test_server_gets_only_parts_that_are_on(env, tmp_path):
+    from containment import server as SV
+    import test_features as T
+    m = env.m
+    bb = m.add(boxy_zip(env)); m.set_enabled(bb, True)
+    m.set_part(bb, "pak:0000_boxyawareness_p", False)
+    r = T.server(tmp_path); s = SV.add_server(m, r)
+    SV.sync(m, s)
+    paks = r / "Content/Paks"
+    assert (paks / "0000_BoxyInventory_P.pak").exists() and not (paks / "0000_BoxyAwareness_P.pak").exists()
+    assert SV.check(m, s)[0][bb.id] == "same"
+    m.set_part(bb, "pak:0000_boxyawareness_p", True); SV.sync(m, s)
+    assert (paks / "0000_BoxyAwareness_P.pak").exists()
+    m.set_part(bb, "pak:0000_boxyawareness_p", False); SV.sync(m, s)    # switched off again: taken back off the server
+    assert not (paks / "0000_BoxyAwareness_P.pak").exists()

@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import sides
-from .core import Manager, analyse
+from .core import Manager, analyse, part_key
 from .logs import log
 from .steam import Problem, ci
 
@@ -54,6 +54,7 @@ class Item:
     send: bool                     # it's going to the server
     blocked: str = ""              # why it can't go
     side: str = "both"             # where the mod needs to be (sides.py)
+    parts_off: list = field(default_factory=list)  # names of parts left out
     how: str = "guess"             # how that was decided
     files: list = field(default_factory=list)   # (src, dest rel)
     dirs: list = field(default_factory=list)
@@ -94,6 +95,12 @@ def plan(m: Manager, s: dict) -> list[Item]:
             it.blocked = str(e)
             out.append(it)
             continue
+        # Parts switched off in the server's profile stay off the server too.
+        off = set(m.parts_off(mod, s["profile"])) if len(m.part_keys(mod)) > 1 else set()
+        if off:
+            pl = [(src, dst) for src, dst in pl if part_key(dst) not in off]
+            names = [n for n in names if "ue4ss:" + n.lower() not in off]
+            it.parts_off = sorted(m.part_keys(mod)[k] for k in off if k in m.part_keys(mod))
         if names and not ue:
             it.blocked = "Needs UE4SS on the server (with the version.dll loader)."
         if mod.native:
