@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFram
                                QScrollArea, QSplitter, QStackedWidget, QTabWidget, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget, QButtonGroup)
 
-from . import backups, configs, server, share
+from . import backups, configs, server, share, sides
 from .steam import Problem
 from .widgets import AMBER, DIM, GREEN, RED, FitDialog
 
@@ -373,9 +373,21 @@ class ServersDialog(QDialog):
             cb = QCheckBox(it.name)
             cb.setChecked(it.send)
             cb.toggled.connect(lambda on, i=it.mod_id: self.toggle(s, i, on))
-            st = ("Can't go: " + it.blocked if it.blocked else "On the server" if it.mod_id in on_server else
-                  "Will be sent")
-            lab = label(st, "small", color=AMBER if it.blocked else GREEN if it.mod_id in on_server else "")
+            if it.blocked:
+                st, col = "Can't go: " + it.blocked, AMBER
+            elif not it.send:
+                st = ("Players' PCs only" + (" (set by you)" if it.how == "you" else "") if it.side == "client"
+                      else "Left out")
+                col = ""
+            else:
+                st = "On the server" if it.mod_id in on_server else "Will be sent"
+                if it.side == "server":
+                    st += " · server only"
+                col = GREEN if it.mod_id in on_server else ""
+            lab = label(st, "small", color=col)
+            if it.side == "client" or it.how == "nexus":
+                cb.setToolTip(f"Where it goes: {sides.LABELS[it.side]} ({sides.HOW[it.how]}). Change it in the mod's "
+                              "details under Installed.")
             line.addWidget(cb, 1)
             line.addWidget(lab)
             bl.addLayout(line)
@@ -383,15 +395,23 @@ class ServersDialog(QDialog):
             bl.addWidget(label("That profile has no mods on.", "dim"))
         sc.setWidget(body)
         self.rv.addWidget(sc, 1)
-        self.rv.addWidget(label("Untick mods that only matter on your own PC, like interface tweaks. Pak mods that "
-                                "change items or text usually need to be on the server and every player's PC.", "small"))
+        self.rv.addWidget(label("Mods whose Nexus page says they're for players' PCs only are left out. Mods that "
+                                "don't say are sent, since most need to be on the server and every player's PC. "
+                                "Change where a mod goes in its details under Installed, or tick and untick here.",
+                                "small"))
 
     def toggle(self, s, mod_id, on):
-        skip = s.setdefault("skip", [])
-        if on and mod_id in skip:
-            skip.remove(mod_id)
-        elif not on and mod_id not in skip:
-            skip.append(mod_id)
+        skip, force = s.setdefault("skip", []), s.setdefault("force", [])
+        if on:
+            if mod_id in skip:
+                skip.remove(mod_id)
+            if mod_id not in force:
+                force.append(mod_id)  # also sends mods meant for players' PCs
+        else:
+            if mod_id not in skip:
+                skip.append(mod_id)
+            if mod_id in force:
+                force.remove(mod_id)
         self.m.save()
 
     def add(self):

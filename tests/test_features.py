@@ -74,6 +74,16 @@ def test_server_sync(env, tmp_path):
     SV.remove_server(m, s, clean=True); assert SV.servers(m) == []
     with pytest.raises(Problem): SV.add_server(m, tmp_path)
 
+def test_server_sync_leaves_out_client_mods(env, tmp_path):
+    a, b, c = three(env); m = env.m; m.set_enabled(a, True); m.set_enabled(c, True)
+    r = server(tmp_path); s = SV.add_server(m, r)
+    a.side_auto = "client"                                    # its Nexus page says players' PCs only
+    items = {i.mod_id: i for i in SV.plan(m, s)}
+    assert not items[a.id].send and items[a.id].side == "client" and items[c.id].send
+    SV.sync(m, s); assert not (r / "Content/Paks/A_P.pak").exists()
+    s["force"] = [a.id]; SV.sync(m, s); assert (r / "Content/Paks/A_P.pak").exists()   # ticked on anyway
+    s["force"] = []; a.side = "both"; assert {i.mod_id: i for i in SV.plan(m, s)}[a.id].send  # user override
+
 def test_server_wont_overwrite(env, tmp_path):
     a, b, c = three(env); env.m.set_enabled(a, True); r = server(tmp_path); W(r / "Content/Paks/A_P.pak", "theirs")
     s = SV.add_server(env.m, r); _, _, notes = SV.sync(env.m, s)

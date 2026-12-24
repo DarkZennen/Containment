@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (QApplication, QSizePolicy, QDialog, QFileDialog, 
 from . import __version__, logo, nexus, steam
 from .browse import AccountDialog, BrowsePage
 from .review import ReviewDialog
-from . import backups, bisect, profiles, share, updater
+from . import backups, bisect, profiles, share, sides, updater
 from .update_ui import UpdateDialog, WhatsNewDialog
 from .features_ui import BackupsDialog, ConfigDialog, ImportDialog, LinkDialog, ServersDialog
 from .sessions import Tracker
@@ -388,6 +388,14 @@ class Window(QWidget):
         self.d_info = QLabel()
         self.d_info.setObjectName("dim")
         self.d_info.setWordWrap(True)
+        self.d_side = QComboBox()
+        self.d_side.setToolTip("Where this mod needs to be installed. Server sync uses this to leave out mods that "
+                               "only matter on players' PCs.")
+        self.d_side.activated.connect(self.set_side)
+        self.d_side_note = QLabel()
+        self.d_side_note.setObjectName("small")
+        self.d_side_note.setWordWrap(True)
+        self.d_side_note.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
         self.d_files = QPlainTextEdit()
         self.d_files.setReadOnly(True)
         self.d_files.setLineWrapMode(QPlainTextEdit.NoWrap)
@@ -412,6 +420,12 @@ class Window(QWidget):
         row.addWidget(self.d_del)
         sv.addWidget(self.d_name)
         sv.addWidget(self.d_info)
+        sr = QHBoxLayout()
+        self.d_side_lab = QLabel("Where it goes")
+        sr.addWidget(self.d_side_lab)
+        sr.addWidget(self.d_side, 1)
+        sv.addLayout(sr)
+        sv.addWidget(self.d_side_note)
         sv.addWidget(self.d_fix, 0, Qt.AlignLeft)
         sv.addWidget(self.d_files, 1)
         sv.addLayout(row)
@@ -675,6 +689,7 @@ class Window(QWidget):
                         p.unlink(missing_ok=True)
 
             def done(mod):
+                QTimer.singleShot(0, self.learn_sides)
                 self.say(f"{mod.name} is ready. Switch it on under Installed." if mod and not mod.enabled else
                          f"{mod.name} is updated." if mod else "UE4SS is installed.")
                 self.browse.refresh_marks()
@@ -716,9 +731,38 @@ class Window(QWidget):
             self.background(work, ok, bad, prog)
 
     def check_updates(self, loud):
+        def after():
+            self.learn_sides(lambda: self._check_updates(loud))
         if self.nx.key:
-            return self.auto_link(lambda: self._check_updates(loud))
-        self._check_updates(loud)
+            return self.auto_link(after)
+        after()
+
+    def learn_sides(self, then=lambda: None):
+        """Read where each Nexus-linked mod goes (players, server or both) from
+        its mod page. Each page is read once per link."""
+        todo = [m for m in self.m.mods if m.nexus_id and m.side_checked != m.nexus_id]
+        if not todo:
+            return then()
+
+        def work(_p):
+            out = []
+            for m in todo:
+                try:
+                    info = self.nx.info(int(m.nexus_id))
+                except (Problem, ValueError):
+                    continue
+                text = nexus.plain(f"{info.get('summary') or ''}\n{info.get('description') or ''}")
+                out.append((m, m.nexus_id, sides.detect(text)))
+            return out
+
+        def ok(res):
+            for m, nid, (side, note) in res:
+                if m.nexus_id == nid:
+                    m.side_auto, m.side_note, m.side_checked = side, note, nid
+            self.m.save()
+            self.details()
+            then()
+        self.background(work, ok, lambda _e: then())
 
     def auto_link(self, then=lambda: None):
         """Find the Nexus page of mods added from the game folder or a file, by
@@ -1170,11 +1214,12 @@ class Window(QWidget):
         mod.file_name = parse_name(f.name)[0]
         mod.version = mod.version or f.version
         mod.update = {}
+        mod.side_checked = ""  # read the new page's notes on where it goes
         self.m.save()
         if not quiet:
             self.say(f"Linked {mod.name} to {info['name']} on Nexus.")
         if recheck:
-            QTimer.singleShot(0, lambda: (self.changed(), self._check_updates(False)))
+            QTimer.singleShot(0, lambda: (self.changed(), self.learn_sides(lambda: self._check_updates(False))))
 
     def unlink(self, mod):
         mod.nexus_id, mod.file_id, mod.uploaded, mod.file_name, mod.version = getattr(
@@ -1290,6 +1335,11 @@ class Window(QWidget):
         self.d_link.setText("Change Nexus link…" if m and m.nexus_id else "Link to Nexus…")
         self.d_cfg.setVisible(bool(m and m.dirs and self.m.game and any((self.m.game / d).exists() for d in m.dirs)))
         self.d_fix.setVisible(bool(m and m.enabled and self.m.active and self.m.missing(m)))
+        show_side = bool(m) and m.kind != "UE4SS loader"
+        for w in (self.d_side, self.d_side_lab, self.d_side_note):
+            w.setVisible(show_side)
+        if show_side:
+            self.fill_side(m)
         if not m:
             self.d_name.setText("No mod selected")
             self.d_info.setText("Get mods under Browse Nexus, or add ones you've already downloaded. They stay off "
@@ -1320,6 +1370,38 @@ class Window(QWidget):
             root = self.m.library / m.id / "files"
             self.d_files.setPlainText("In the library:\n" + "\n".join(
                 sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file())[:500]))
+
+    def fill_side(self, m):
+        auto = m.side_auto or "both"
+        self.d_side.blockSignals(True)
+        self.d_side.clear()
+        self.d_side.addItem(f"Automatic: {sides.LABELS[auto]}", "")
+        for k, v in sides.LABELS.items():
+            self.d_side.addItem(v, k)
+        self.d_side.setCurrentIndex(max(0, self.d_side.findData(m.side)))
+        self.d_side.blockSignals(False)
+        if m.side:
+            note = "Set by you. Pick Automatic to go back to what its Nexus page says."
+        elif m.side_auto:
+            note = f"From its Nexus page: “{m.side_note}”"
+        elif m.nexus_id and m.side_checked == m.nexus_id:
+            note = "Its Nexus page doesn't say, so it's treated as needed on the server and every player's PC."
+        elif m.nexus_id:
+            note = "Containment reads this from its Nexus page at the next update check."
+        else:
+            note = "Not linked to Nexus, so it's treated as needed on the server and every player's PC."
+        self.d_side_note.setText(note)
+
+    def set_side(self, _i=None):
+        m = self.current()
+        if not m:
+            return
+        m.side = self.d_side.currentData() or ""
+        self.m.save()
+        self.fill_side(m)
+        side, _how = sides.effective(m)
+        self.say(f"{m.name}: {sides.LABELS[side].lower()}." + (" Server sync will leave it out." if side == "client"
+                                                                 else ""))
 
     # ---- actions
     def toggle(self, m, on):

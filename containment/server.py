@@ -9,6 +9,7 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import sides
 from .core import Manager, analyse
 from .logs import log
 from .steam import Problem, ci
@@ -50,8 +51,10 @@ class Item:
     mod_id: str
     name: str
     kind: str
-    send: bool                     # the user wants it on the server
+    send: bool                     # it's going to the server
     blocked: str = ""              # why it can't go
+    side: str = "both"             # where the mod needs to be (sides.py)
+    how: str = "guess"             # how that was decided
     files: list = field(default_factory=list)   # (src, dest rel)
     dirs: list = field(default_factory=list)
 
@@ -81,7 +84,10 @@ def plan(m: Manager, s: dict) -> list[Item]:
     ids = m.profiles.get(s["profile"], {}).get("mods", [])
     out = []
     for mod in [x for x in m.mods if x.id in ids]:
-        it = Item(mod.id, mod.name, mod.kind, mod.id not in s.get("skip", []))
+        side, how = sides.effective(mod)
+        # Mods for players' PCs stay off the server unless the user ticked one on.
+        send = mod.id in s.get("force", []) if side == "client" else mod.id not in s.get("skip", [])
+        it = Item(mod.id, mod.name, mod.kind, send, side=side, how=how)
         try:
             pl, names, _ = analyse(m.library / mod.id / "files", mod.name)
         except Problem as e:

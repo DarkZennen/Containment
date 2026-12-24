@@ -45,6 +45,10 @@ class Mod:
     file_name: str = ""     # its name with the version stripped
     uploaded: int = 0       # Nexus upload time
     update: dict = field(default_factory=dict)  # newer Nexus file, if any
+    side: str = ""          # where it goes, if set by the user: client / server / both
+    side_auto: str = ""     # the same, read from its Nexus page
+    side_note: str = ""     # the sentence on the page that says so
+    side_checked: str = ""  # the Nexus id side_auto was read for
 
 
 # Nexus download names: "Name-62-1-8-1761500000" (older) or

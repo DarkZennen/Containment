@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.5
+- **Server sync knows which mods belong on the server.** Containment reads each Nexus mod page for what the author says about multiplayer ("don't install on a dedicated server", "only the host needs it", "install on both") and sorts mods into players' PCs only, server only, or server and players.
+- Mods for players' PCs only are left out when sending mods to a server. Mods whose page doesn't say are still sent, since most need to be on the server and every player's PC. You can still tick or untick any mod.
+- **Where it goes** in each mod's details shows what was found, quotes the sentence it came from, and lets you change it.
+- Browse Nexus shows where a mod goes before you download it.
+
 ## 0.5.4
 - **Mods link to Nexus by themselves.** Mods added from the game folder or a file are looked up on Nexus once, and linked when exactly one Nexus mod matches the name, so they get update checks without any setup. Containment picks the file you most likely have, so an older copy still shows its update.
 - **Browse links what you already have.** Opening the Nexus page of a mod you already have now links it straight away instead of asking you to search for it again. If it's the wrong mod, **Not the same mod** undoes it.

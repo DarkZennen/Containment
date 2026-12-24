@@ -12,7 +12,7 @@ from PySide6.QtGui import QImage, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QPushButton, QScrollArea, QSizePolicy, QSplitter, QVBoxLayout, QWidget)
 
-from . import __version__, nexus
+from . import __version__, nexus, sides
 from .net import opener
 from .steam import Problem
 from .widgets import AMBER, DIM, GREEN, Elide, FitDialog
@@ -353,6 +353,12 @@ class BrowsePage(QWidget):
                     b.clicked.connect(lambda _=0, i=int(r["modId"]): self.show_mod(i))
                     row.addWidget(b)
                 v.addLayout(row)
+
+        side, said = sides.detect(nexus.plain(f"{m.get('summary') or ''}\n{m.get('description') or ''}"))
+        text("Where it goes").setStyleSheet("font-weight:600; padding-top:8px")
+        text(sides.LABELS[side or "both"] + ("" if side else " (the page doesn't say, so assume everyone needs it)"))
+        if said:
+            text(f"“{said}”", "small")
 
         now = [f for f in files if f.current]
         order = {"MAIN": 0, "UPDATE": 1, "OPTIONAL": 2, "MISCELLANEOUS": 3}
