@@ -1,8 +1,8 @@
 {
-  "version": "0.5.6",
-  "notes": "- **Parts.** Mods with more than one set of pak files or more than one UE4SS folder list each part with its own switch, so you can turn off a broken part and keep the rest. Parts are remembered through updates and per profile.\n- **No more duplicates.** When a Nexus mod has the same files as mods Containment found in your game folder, it offers to merge them into one. What was on or off carries over to the parts. Downloads offer this straight away; for mods you already have, use **Merge** in the mod's details.\n- **Crash reports name the part** to blame, and **Turn off likely causes** turns off just that part.\n- **The crash finder can narrow a mod down to a part**: when it finds a mod with several parts, press **Narrow down to a part**.\n- **Better guesses for where a mod goes** when its Nexus page doesn't say: from the files inside it (interface and sound files mean players' PCs only, game data means server and players), then its Nexus category. Guesses are marked as guesses, and the server window marks mods whose page doesn't say as **not stated**.",
+  "version": "0.5.7",
+  "notes": "- **See what versions your server has.** The Dedicated servers window compares each mod on the server with your copy: same version, different version, partly there, or not there yet. It also lists mods on the server that aren't from your profile, since players usually need those too. Press **Check server** to check again.\n- **Files put on a server by hand are safe.** A UE4SS mod folder that was already on the server is never deleted when you untick that mod, including on servers synced by an older version. Files identical to yours are looked after from now on; different ones are left alone, and you're asked whether to replace them with your copy.\n- **Clear message when the server folder can't be written to**, instead of \"Something unexpected went wrong\".\n- Where-it-goes guesses run when Containment starts, not only during update checks.\n- Buttons wrap onto a second line in a narrow window instead of cutting off their labels, and the status line no longer shows a cut-off second line.",
   "file": "Containment-x86_64.AppImage",
-  "size": 72776184,
-  "sha256": "332b4f51cf15f00b7ab4d8bc293d7a3496aefd1fc376ec6a13ce78f395acf2f5",
-  "commit": "c8b72c3ef392389e92e0267922cbcdb53184e94f"
+  "size": 72784376,
+  "sha256": "f5b6d83044cfa4beca47ed11271f8912a0f13c9c1e515c7a45ce5744257351d3",
+  "commit": "b2df844a2946ce8efe7729056841746ddd0134ff"
 }
