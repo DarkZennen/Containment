@@ -1,5 +1,5 @@
 # Turns each build pushed to this branch into a GitHub Release, so the
-# repo's Releases box shows the newest version.
+# repo's Releases box shows the newest version. (Re-run after billing fix.)
 name: Publish release
 on:
   push:
