@@ -298,7 +298,7 @@ class ServersDialog(QDialog):
         self.go = QPushButton("Send mods to server")
         self.go.setObjectName("primary")
         close.clicked.connect(self.accept)
-        self.go.clicked.connect(self.sync)
+        self.go.clicked.connect(lambda: self.sync())
         row.addStretch()
         row.addWidget(close)
         row.addWidget(self.go)

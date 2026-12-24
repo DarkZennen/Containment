@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.8
+- Fixed **Send mods to server** failing with "TypeError: 'bool' object is not iterable" in 0.5.7. Nothing was sent when it failed.
+
 ## 0.5.7
 - **See what versions your server has.** The Dedicated servers window compares each mod on the server with your copy: same version, different version, partly there, or not there yet. It also lists mods on the server that aren't from your profile, since players usually need those too. Press **Check server** to check again.
 - **Files put on a server by hand are safe.** A UE4SS mod folder that was already on the server is never deleted when you untick that mod, including on servers synced by an older version. Files identical to yours are looked after from now on; different ones are left alone, and you're asked whether to replace them with your copy.

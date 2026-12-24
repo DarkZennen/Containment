@@ -87,3 +87,20 @@ def test_app_update_ui(env, app, monkeypatch, tmp_path):
     wn = update_ui.WhatsNewDialog(w, "0.4.2"); txt = wn.findChild(QtW.QTextBrowser).toPlainText()
     assert "0.5.0" in txt and "0.4.1" not in txt
     w.close()
+
+
+def test_send_button_sends(env, app, tmp_path, monkeypatch):
+    from containment.ui import Window
+    from containment import features_ui as F, server as SV
+    import test_features as T
+    a, b, c = T.three(env); env.m.set_enabled(a, True)
+    r = T.server(tmp_path); SV.add_server(env.m, r)
+    w = Window(env.m); w.show()
+    d = F.ServersDialog(w); d.show(); app.processEvents()
+    d.go.click()                                     # the real button, as the user presses it
+    for _ in range(60):
+        app.processEvents(); time.sleep(0.05)
+        if not w.busy:
+            break
+    assert (r / "Content/Paks/A_P.pak").exists()
+    d.close(); w.close()
