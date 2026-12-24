@@ -1,8 +1,8 @@
 {
-  "version": "0.5.8",
-  "notes": "- Fixed **Send mods to server** failing with \"TypeError: 'bool' object is not iterable\" in 0.5.7. Nothing was sent when it failed.",
+  "version": "0.5.9",
+  "notes": "- **Server sync now respects mod parts.** Parts you switched off (like Better Boxy's Boxy Awareness) were still being sent to dedicated servers, which could crash them. They're left out now, and a part that's on the server but switched off is taken off at the next send. The server list says which parts are left out.",
   "file": "Containment-x86_64.AppImage",
   "size": 72784376,
-  "sha256": "f4d806ffa422b01652e73808f9fc938f83543605ebb3bad38b2ddc7790cdd9dc",
-  "commit": "5be4a31900236a05cd3a68adf5e232181b50416d"
+  "sha256": "8ea5e6ea595e99982580e360ee9151edc594ff66e8addb2006c46c4121feb382",
+  "commit": "6eb82e5302b7a1b04fe221228c2dd76cb1d42f23"
 }
