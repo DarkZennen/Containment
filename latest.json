@@ -1,8 +1,8 @@
 {
-  "version": "0.5.4",
-  "notes": "- **Mods link to Nexus by themselves.** Mods added from the game folder or a file are looked up on Nexus once, and linked when exactly one Nexus mod matches the name, so they get update checks without any setup. Containment picks the file you most likely have, so an older copy still shows its update.\n- **Browse links what you already have.** Opening the Nexus page of a mod you already have now links it straight away instead of asking you to search for it again. If it's the wrong mod, **Not the same mod** undoes it.\n- Fixed: after linking a mod, Browse Nexus kept saying you might already have it.\n- **Change Nexus link** under Installed, for fixing a link that points at the wrong page.",
+  "version": "0.5.5",
+  "notes": "- **Server sync knows which mods belong on the server.** Containment reads each Nexus mod page for what the author says about multiplayer (\"don't install on a dedicated server\", \"only the host needs it\", \"install on both\") and sorts mods into players' PCs only, server only, or server and players.\n- Mods for players' PCs only are left out when sending mods to a server. Mods whose page doesn't say are still sent, since most need to be on the server and every player's PC. You can still tick or untick any mod.\n- **Where it goes** in each mod's details shows what was found, quotes the sentence it came from, and lets you change it.\n- Browse Nexus shows where a mod goes before you download it.",
   "file": "Containment-x86_64.AppImage",
-  "size": 72743416,
-  "sha256": "ea790d6bcd4d48d73272ca35a9e1e370141bfb9e08073ddf311b18c7545e2c60",
-  "commit": "d3449483d47c2aa89e3c5f0cd6ae8c8811b6d434"
+  "size": 72751608,
+  "sha256": "80461f532da29f136725d6a2fc549d55b23e4d047eeb71ab892bbb50d1db962c",
+  "commit": "10070d7dc8a73b1e7e277b93b6774cc2a185a730"
 }
