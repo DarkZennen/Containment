@@ -1,8 +1,8 @@
 {
-  "version": "0.6.2",
-  "notes": "### Fixed\n- The server crash finder's window couldn't be closed, not even after it finished, which also kept Containment from quitting.",
+  "version": "0.6.3",
+  "notes": "### Fixed\n- A mod's details could be squeezed and cut off at the top and bottom when it had a lot to say. The details panel now scrolls instead.",
   "file": "Containment-x86_64.AppImage",
   "size": 72813048,
-  "sha256": "36be1dcaf6e4f87baa6324c7d4b9a19ff3012a84aee3ef2202aa4e7c7e326db1",
-  "commit": "61325e2902ab8c086524325273f4ed7192d041d2"
+  "sha256": "eda25a797046aa39b2d9033cf1c3401ca70c6f27f3d82b4244aa1ad6af15b323",
+  "commit": "01c9a39af1cebe46d863c9d69991bc70e14e103a"
 }
