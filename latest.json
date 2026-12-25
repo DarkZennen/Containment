@@ -1,8 +1,8 @@
 {
-  "version": "0.6.3",
-  "notes": "### Fixed\n- A mod's details could be squeezed and cut off at the top and bottom when it had a lot to say. The details panel now scrolls instead.",
+  "version": "0.6.4",
+  "notes": "### New\n- **Copy buttons on logs:** the UE4SS log window has *Copy all*, game sessions and crash reports have *Copy report*, and the server crash finder has *Copy*, so you can paste them anywhere.",
   "file": "Containment-x86_64.AppImage",
   "size": 72813048,
-  "sha256": "eda25a797046aa39b2d9033cf1c3401ca70c6f27f3d82b4244aa1ad6af15b323",
-  "commit": "01c9a39af1cebe46d863c9d69991bc70e14e103a"
+  "sha256": "06a38defcc6c144c3a41ac5c00a68e8a9ad6ee95b1be40294d9b11ad4999554d",
+  "commit": "172618f07e1338d05bbeb9b67e75c9a54f1a0027"
 }
