@@ -13,7 +13,8 @@ from containment.steam import Problem
 class FakePanel:
     """Behaves like Pelican: power actions change state; starting writes a game log."""
 
-    def __init__(self, root: Path, crashes_with=None, crash_without_mods=False):
+    def __init__(self, root: Path, crashes_with=None, crash_without_mods=False, restarts=False):
+        self.restarts, self.up_since = restarts, 0.0
         self.root, self.crashes_with, self.crash_without_mods = root, crashes_with or (lambda paks: False), crash_without_mods
         self.state, self.starts = "offline", 0
         outer = self
@@ -30,7 +31,9 @@ class FakePanel:
                 if self.headers.get("Authorization") != "Bearer good":
                     return self._send(401, {"errors": []})
                 if self.path.endswith("/resources"):
-                    return self._send(200, {"attributes": {"current_state": outer.state}})
+                    up = int((time.time() - outer.up_since) * 1000) if outer.state == "running" else 0
+                    return self._send(200, {"attributes": {"current_state": outer.state,
+                                                           "resources": {"uptime": up}}})
                 return self._send(200, {"attributes": {"name": "AF test"}})
 
             def do_POST(self):
@@ -52,6 +55,12 @@ class FakePanel:
         logf.write_text("LogInit: Display: Engine is initialized.\n" if not bad else
                         "LogWindows: Error: === Critical error: ===\nFatal error!\n")
         self.state = "running" if not bad else "offline"
+        self.up_since = time.time() - 30
+        if bad and self.restarts:
+            # Like Pelican: the crashed server is started again at once, and the game moves the old log aside.
+            logf.rename(logf.with_name("AbioticFactor-backup-2026.12.24-21.00.00.log"))
+            logf.write_text("LogInit: Display: Engine is initialized.\n")
+            self.state, self.up_since = "running", time.time()
 
 
 @pytest.fixture
@@ -105,3 +114,25 @@ def test_key_kept_out_of_state(setup, tmp_path):
     assert P.load(m.data, s).key == "secret"
     assert "secret" not in (m.data / "state.json").read_text()
     assert oct((m.data / "panels.json").stat().st_mode & 0o777) == "0o600"
+
+
+def test_crash_hidden_by_panel_restart(setup):
+    m, s, r, (a, b, c) = setup
+    fake = FakePanel(r, crashes_with=lambda paks: "C_P.pak" in paks, restarts=True)
+    run = F.find(m, s, P.Panel(fake.url, "good", "x"), F.Run(), settle=0.3, poll=0.01)
+    assert run.outcome == "found" and run.culprit == c.id
+
+
+def test_by_hand(setup):
+    m, s, r, (a, b, c) = setup
+    fake = FakePanel(r)
+    run = F.Run(by_hand=True)
+
+    def answer():  # the person says it crashed whenever C is on the server
+        while run.outcome == "":
+            if run.waiting and not run.answer:
+                run.answer = "crashed" if (r / "Content/Paks/C_P.pak").exists() else "fine"
+            time.sleep(0.01)
+    threading.Thread(target=answer, daemon=True).start()
+    F.find(m, s, P.Panel(fake.url, "good", "x"), run, poll=0.01)
+    assert run.outcome == "found" and run.culprit == c.id

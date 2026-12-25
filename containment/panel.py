@@ -61,7 +61,16 @@ class Panel:
 
     def state(self) -> str:
         """offline, starting, running or stopping."""
-        return self._req("GET", "/resources")["attributes"]["current_state"]
+        return self.status()[0]
+
+    def status(self) -> tuple[str, int]:
+        """The state, and how long the server has been up in milliseconds (0 if the panel doesn't say)."""
+        a = self._req("GET", "/resources")["attributes"]
+        try:
+            up = int((a.get("resources") or {}).get("uptime") or 0)
+        except (TypeError, ValueError):
+            up = 0
+        return a["current_state"], up
 
     def power(self, signal: str):
         self._req("POST", "/power", {"signal": signal})

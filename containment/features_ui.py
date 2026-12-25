@@ -453,12 +453,19 @@ class ServersDialog(QDialog):
         if not pn:
             return self.connect_panel(s)
         n = sum(1 for it in server.plan(self.m, s) if it.send and not it.blocked)
-        if not self.win.ask("Find the crashing mod", f"Containment will restart {s['name']} about "
-                            f"{1 + max(1, (n - 1).bit_length())} times with different sets of its {n} mods, watching "
-                            "its log each time. Each restart takes a few minutes, and players can't join while it "
-                            "runs. Your choices of what to send aren't changed until the end.", "Start"):
+        b = QMessageBox(QMessageBox.Question, "Find the crashing mod",
+                        f"Containment will restart {s['name']} about {1 + max(1, (n - 1).bit_length())} times with "
+                        f"different sets of its {n} mods. Each round takes a few minutes. Your choices of what to "
+                        "send aren't changed until the end.\n\nIf the server crashes while starting, Containment "
+                        "can tell by itself. If it only crashes once someone joins, choose to join each round: "
+                        "Containment waits for you to say whether it crashed.", QMessageBox.NoButton, self)
+        auto = b.addButton("Start", QMessageBox.AcceptRole)
+        hand = b.addButton("Start, I'll join each round", QMessageBox.AcceptRole)
+        b.addButton("Cancel", QMessageBox.RejectRole)
+        b.exec()
+        if b.clickedButton() not in (auto, hand):
             return
-        ServerFinderDialog(self, s, pn).exec()
+        ServerFinderDialog(self, s, pn, by_hand=b.clickedButton() is hand).exec()
         self.show_one()
 
     def check_server(self, s, quiet=False):
@@ -894,10 +901,10 @@ class PanelDialog(FitDialog):
 class ServerFinderDialog(FitDialog):
     """Runs the server crash finder and shows what it's doing."""
 
-    def __init__(self, parent, s, pn):
+    def __init__(self, parent, s, pn, by_hand=False):
         super().__init__(parent)
         self.s, self.m, self.win, self.pn = s, parent.m, parent.win, pn
-        self.run, self.done = serverfind.Run(), False
+        self.run, self.done, self.closing = serverfind.Run(by_hand=by_hand), False, False
         self.setWindowTitle(f"Finding the crashing mod — {s['name']}")
         self.resize(640, 460)
         v = QVBoxLayout(self)
@@ -908,6 +915,18 @@ class ServerFinderDialog(FitDialog):
         self.text = QPlainTextEdit()
         self.text.setReadOnly(True)
         v.addWidget(self.text, 1)
+        ask = QHBoxLayout()
+        self.b_crashed = QPushButton("It crashed")
+        self.b_fine = QPushButton("It works")
+        self.b_crashed.clicked.connect(lambda: self.tell("crashed"))
+        self.b_fine.clicked.connect(lambda: self.tell("fine"))
+        ask.addWidget(label("Did the server crash?", "small"), 1)
+        ask.addWidget(self.b_crashed)
+        ask.addWidget(self.b_fine)
+        self.ask_box = QWidget()
+        self.ask_box.setLayout(ask)
+        self.ask_box.hide()
+        v.addWidget(self.ask_box)
         row = QHBoxLayout()
         self.b_out = QPushButton("Leave it off the server")
         self.b_out.setObjectName("primary")
@@ -931,11 +950,19 @@ class ServerFinderDialog(FitDialog):
         if lines != self.text.toPlainText():
             self.text.setPlainText(lines)
             self.text.verticalScrollBar().setValue(self.text.verticalScrollBar().maximum())
+        self.ask_box.setVisible(self.run.waiting and not self.done)
         if not self.done and self.run.rounds:
             self.head.setText(f"Test {self.run.round} of about {self.run.rounds}")
 
+    def tell(self, answer):
+        self.run.answer = answer
+        self.run.waiting = False
+        self.ask_box.hide()
+
     def found(self, run):
         self.done = True
+        if self.closing:
+            return super().reject()
         self.refresh()
         name = next((x.name for x in self.m.mods if x.id == run.culprit), "")
         self.head.setText(f"Found it: {name}" if run.outcome == "found" else "Done")
@@ -945,6 +972,10 @@ class ServerFinderDialog(FitDialog):
 
     def failed(self, e):
         self.done = True
+        if self.closing:
+            self.win.say("Server crash finder stopped. The server still has a test set of mods; send its mods "
+                         "again to put them back.")
+            return super().reject()
         self.run.say(e)
         self.refresh()
         self.head.setText("Stopped")
@@ -971,7 +1002,13 @@ class ServerFinderDialog(FitDialog):
                                                                          (self.b_out, self.b_back)]))
 
     def reject(self):
-        if not self.done:
-            self.stop()
-            return  # wait for the step to finish; Put everything back appears then
-        super().reject()
+        if self.done:
+            return super().reject()
+        if self.closing:
+            return
+        if not self.win.ask("Stop finding", "Stop testing and close this window? The server keeps the test set "
+                            "of mods until you send its mods again.", "Stop and close"):
+            return
+        self.closing = True
+        self.stop()
+        self.head.setText("Stopping…")

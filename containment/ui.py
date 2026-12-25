@@ -1763,8 +1763,9 @@ class Window(QWidget):
                           "testing by DarkZennen.")
 
     def closeEvent(self, e):
-        if self.busy:
-            self.say("Finishing the current change first…")
+        if self.busy and not self.ask("Still working", "Containment is still in the middle of a change (copying "
+                                      "mods, or sending them to a server). Quit anyway? It may be left half done; "
+                                      "doing it again later finishes it.", "Quit"):
             e.ignore()
             return
         if self.updating and not self.ask("Update in progress", "Containment is still downloading its update. "

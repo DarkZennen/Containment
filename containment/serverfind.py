@@ -30,17 +30,48 @@ class Run:
     rounds: int = 0
     culprit: str = ""
     outcome: str = ""  # found, none, baseline, stopped
+    by_hand: bool = False   # the person joins the server each round and says whether it crashed
+    waiting: bool = False   # waiting for their answer
+    answer: str = ""        # "crashed" or "fine"
 
     def say(self, text: str):
         self.notes.append(time.strftime("%H:%M:%S ") + text)
         log.info("Server crash finder: %s", text)
 
 
+def _crashed_since(root: Path, since: float) -> str:
+    """A crash recorded since `since`: in the game's log, a log it moved aside when it started again,
+    or a crash report folder. Returns what was found, or ""."""
+    saved = ci(root, "Saved")
+    logs = ci(saved, "Logs")
+    try:
+        files = [f for f in logs.iterdir() if f.suffix.lower() == ".log"] if logs.is_dir() else []
+    except OSError:
+        files = []
+    for f in files:
+        try:
+            if f.stat().st_mtime < since - 2:
+                continue
+            text = f.read_text(errors="replace")
+        except OSError:
+            continue
+        if any(c in text for c in CRASH):
+            return f.name
+    crashes = ci(saved, "Crashes")
+    try:
+        for d in crashes.iterdir() if crashes.is_dir() else []:
+            if d.stat().st_mtime >= since - 2:
+                return "a crash report"
+    except OSError:
+        pass
+    return ""
+
+
 def _log_file(root: Path) -> Path:
     return ci(root, "Saved", "Logs", "AbioticFactor.log")
 
 
-def boot(m: Manager, s: dict, panel: Panel, ids: set, run: Run, settle: float = 75,
+def boot(m: Manager, s: dict, panel: Panel, ids: set, run: Run, settle: float = 180,
          timeout: float = 600, poll: float = 3) -> bool:
     """Send `ids` to the server, start it, and report whether it starts and stays up."""
     names = [x.name for x in m.mods if x.id in ids]
@@ -56,11 +87,19 @@ def boot(m: Manager, s: dict, panel: Panel, ids: set, run: Run, settle: float = 
     panel.power("start")
     ready_at = 0.0
     seen_running = False
+    best_up = 0
     end = started + timeout
+    run.answer, run.waiting = "", False
     while time.time() < end:
         if run.stop:
+            run.waiting = False
             raise Problem("Stopped.")
         time.sleep(poll)
+        found = _crashed_since(root, started)
+        if found:
+            run.waiting = False
+            run.say(f"It crashed (seen in {found}).")
+            return False
         lf = _log_file(root)
         text = ""
         try:
@@ -68,18 +107,31 @@ def boot(m: Manager, s: dict, panel: Panel, ids: set, run: Run, settle: float = 
                 text = lf.read_text(errors="replace")
         except OSError:
             text = ""
-        if any(c in text for c in CRASH):
-            run.say("It crashed.")
-            return False
         if READY in text and not ready_at:
             ready_at = time.time()
-            run.say("It finished starting. Making sure it stays up…")
-        state = panel.state()
+            run.say("It finished starting. " + ("Join it now and play a bit, then say whether it crashed."
+                                                if run.by_hand else "Making sure it stays up…"))
+            run.waiting = run.by_hand
+        state, up = panel.status()
+        if up and best_up and up + 5000 < best_up:
+            run.waiting = False
+            run.say("The panel restarted it by itself, so it crashed.")
+            return False
+        best_up = max(best_up, up)
         seen_running |= state in ("starting", "running")
         if seen_running and state == "offline":
+            run.waiting = False
             run.say("It shut down by itself, so it crashed.")
             return False
-        if ready_at and time.time() - ready_at >= settle:
+        if run.by_hand:
+            if run.answer:
+                run.waiting = False
+                ok = run.answer == "fine"
+                run.say("You said it works." if ok else "You said it crashed.")
+                return ok
+            if ready_at:
+                end = max(end, time.time() + 60)  # wait for them as long as it takes
+        elif ready_at and time.time() - ready_at >= settle:
             run.say("It runs fine.")
             return True
     raise Problem("The server neither finished starting nor crashed within 10 minutes. Check it in the game panel.")
