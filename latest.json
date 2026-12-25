@@ -1,8 +1,8 @@
 {
-  "version": "0.6.0",
-  "notes": "### New\n- **Connect a dedicated server to its game panel** (Pelican or Pterodactyl). In Dedicated servers, choose *Connect game panel\u2026* and enter the panel's address, an API key you make in the panel, and the server's id (filled in for you when the folder name has it). The key is stored only on your computer, readable only by you.\n- **Find the mod that crashes your server.** With the panel connected, *Find the crashing mod\u2026* restarts the server with different sets of its mods and watches its log each time, halving the suspects until one is left. It first starts the server with none of your mods, to make sure the crash comes from them at all. At the end you can leave the culprit off the server or put everything back; either way the server is started again.\n- After sending mods to a connected server, Containment offers to restart it so it loads them.",
+  "version": "0.6.1",
+  "notes": "### Fixed\n- The server crash finder missed crashes when the game panel restarted the crashed server by itself, because the game moves its old log aside when it starts again. It now also checks those older logs, the server's crash reports, and whether the panel restarted the server.\n- The crash finder waits 3 minutes after the server finishes starting before calling a round fine, instead of 75 seconds.\n- Containment couldn't be closed while it was busy sending mods to a server, or while the crash finder was running. It now asks whether to quit or stop instead.\n\n### New\n- **Join each round:** if your server only crashes once someone joins, choose *Start, I'll join each round*. After each restart, join the server, then press *It crashed* or *It works*. A crash Containment sees by itself still counts.",
   "file": "Containment-x86_64.AppImage",
   "size": 72808952,
-  "sha256": "35cdf944275cf5c31124602f630bf3e174e8a12071ff231ed2b8301b139c07b4",
-  "commit": "454314959090cb59b8994b8b3ee70f35177db03a"
+  "sha256": "b77f6fa1a25aa4fc00dc43bc24d5944aded8980bdcdc912e5a4f00f4395909bb",
+  "commit": "919f2862a3aa226a57054c459e1077afe7b66634"
 }
