@@ -904,7 +904,7 @@ class ServerFinderDialog(FitDialog):
     def __init__(self, parent, s, pn, by_hand=False):
         super().__init__(parent)
         self.s, self.m, self.win, self.pn = s, parent.m, parent.win, pn
-        self.run, self.done, self.closing = serverfind.Run(by_hand=by_hand), False, False
+        self.run, self.over, self.closing = serverfind.Run(by_hand=by_hand), False, False
         self.setWindowTitle(f"Finding the crashing mod — {s['name']}")
         self.resize(640, 460)
         v = QVBoxLayout(self)
@@ -950,8 +950,8 @@ class ServerFinderDialog(FitDialog):
         if lines != self.text.toPlainText():
             self.text.setPlainText(lines)
             self.text.verticalScrollBar().setValue(self.text.verticalScrollBar().maximum())
-        self.ask_box.setVisible(self.run.waiting and not self.done)
-        if not self.done and self.run.rounds:
+        self.ask_box.setVisible(self.run.waiting and not self.over)
+        if not self.over and self.run.rounds:
             self.head.setText(f"Test {self.run.round} of about {self.run.rounds}")
 
     def tell(self, answer):
@@ -960,7 +960,7 @@ class ServerFinderDialog(FitDialog):
         self.ask_box.hide()
 
     def found(self, run):
-        self.done = True
+        self.over = True
         if self.closing:
             return super().reject()
         self.refresh()
@@ -971,7 +971,7 @@ class ServerFinderDialog(FitDialog):
         self.b_back.show()
 
     def failed(self, e):
-        self.done = True
+        self.over = True
         if self.closing:
             self.win.say("Server crash finder stopped. The server still has a test set of mods; send its mods "
                          "again to put them back.")
@@ -1002,7 +1002,7 @@ class ServerFinderDialog(FitDialog):
                                                                          (self.b_out, self.b_back)]))
 
     def reject(self):
-        if self.done:
+        if self.over:
             return super().reject()
         if self.closing:
             return

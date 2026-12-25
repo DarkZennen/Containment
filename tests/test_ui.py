@@ -131,7 +131,7 @@ def test_server_crash_finder_window(env, app, tmp_path, monkeypatch):
     d = F.ServerFinderDialog(F.ServersDialog(w), s, P.load(env.m.data, s)); d.show()
     for _ in range(300):
         app.processEvents(); time.sleep(0.02)
-        if d.done:
+        if d.over:
             break
     assert d.run.culprit == c.id and d.b_out.isVisibleTo(d), "\n".join(d.run.notes)
     d.wrap_up(True)
@@ -140,4 +140,7 @@ def test_server_crash_finder_window(env, app, tmp_path, monkeypatch):
         if fake.state == "running" and c.id in s.get("skip", []):
             break
     assert c.id in s["skip"] and not (r / "Content/Paks/C_P.pak").exists() and fake.state == "running"
+    for _ in range(50):
+        app.processEvents(); time.sleep(0.02)
+    assert not d.isVisible()  # it closes by itself when done
     w.close()

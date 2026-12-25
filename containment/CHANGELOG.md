@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.2
+
+### Fixed
+- The server crash finder's window couldn't be closed, not even after it finished, which also kept Containment from quitting.
+
 ## 0.6.1
 
 ### Fixed
