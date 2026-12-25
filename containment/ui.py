@@ -29,7 +29,7 @@ from .logs import log, setup as setup_logging
 from . import scan as scanner
 from .core import ARCHIVES, BUILTIN, PAKS, Manager, Mod, Origin, parse_name
 from .steam import APP_ID, Problem
-from .widgets import FlowLayout, FitDialog, AMBER, DIM, GREEN, INK, PANEL, QSS, RAISED, RED, TEXT, Elide, Switch
+from .widgets import copy_button, FlowLayout, FitDialog, AMBER, DIM, GREEN, INK, PANEL, QSS, RAISED, RED, TEXT, Elide, Switch
 
 def app_icon(size=256) -> QIcon:
     return logo.icon(size)
@@ -1762,6 +1762,13 @@ class Window(QWidget):
         e.setLineWrapMode(QPlainTextEdit.NoWrap)
         e.setStyleSheet("font-family:monospace; font-size:12px")
         v.addWidget(e)
+        row = QHBoxLayout()
+        row.addStretch()
+        row.addWidget(copy_button(e.toPlainText, "Copy all"))
+        close = QPushButton("Close")
+        close.clicked.connect(d.accept)
+        row.addWidget(close)
+        v.addLayout(row)
         if bottom:
             QTimer.singleShot(0, lambda: e.verticalScrollBar().setValue(e.verticalScrollBar().maximum()))
         d.exec()

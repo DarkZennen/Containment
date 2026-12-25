@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QListWidget, QL
                                QPushButton, QSplitter, QVBoxLayout, QWidget, QDialog)
 
 from .scan import game_log
-from .widgets import AMBER, DIM, GREEN, RED
+from .widgets import copy_button, AMBER, DIM, GREEN, RED
 
 COLORS = {"clean": GREEN, "crashed": RED, "unknown": AMBER, "running": DIM}
 
@@ -58,6 +58,8 @@ class SessionsDialog(QDialog):
         for b in (self.b_find, self.b_off, self.b_crash, b_game, b_me):
             row.addWidget(b)
         row.addStretch()
+        self.b_copy = copy_button(self.text.toPlainText, "Copy report")
+        row.addWidget(self.b_copy)
         row.addWidget(close)
         row.addWidget(self.b_save)
         for b in self.findChildren(QPushButton):

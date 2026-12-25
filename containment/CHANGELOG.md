@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.4
+
+### New
+- **Copy buttons on logs:** the UE4SS log window has *Copy all*, game sessions and crash reports have *Copy report*, and the server crash finder has *Copy*, so you can paste them anywhere.
+
 ## 0.6.3
 
 ### Fixed

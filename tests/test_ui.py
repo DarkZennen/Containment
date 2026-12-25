@@ -144,3 +144,20 @@ def test_server_crash_finder_window(env, app, tmp_path, monkeypatch):
         app.processEvents(); time.sleep(0.02)
     assert not d.isVisible()  # it closes by itself when done
     w.close()
+
+
+def test_log_copy_button(env, app, monkeypatch):
+    from PySide6.QtWidgets import QApplication, QDialog, QPushButton
+    from containment.ui import Window
+    w = Window(env.m)
+    seen = {}
+
+    def fake_exec(d):
+        b = next(x for x in d.findChildren(QPushButton) if x.text() == "Copy all")
+        b.click()
+        seen["copied"] = QApplication.clipboard().text()
+        return 0
+    monkeypatch.setattr(QDialog, "exec", fake_exec)
+    w.text_dialog("UE4SS log", "line one\nline two")
+    assert seen["copied"] == "line one\nline two"
+    w.close()

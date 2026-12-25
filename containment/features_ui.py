@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFram
 
 from . import backups, configs, panel as panels, server, serverfind, share, sides
 from .steam import Problem
-from .widgets import AMBER, DIM, GREEN, RED, FitDialog
+from .widgets import copy_button, AMBER, DIM, GREEN, RED, FitDialog
 
 
 def label(t, name="", wrap=True, color=""):
@@ -937,6 +937,7 @@ class ServerFinderDialog(FitDialog):
         self.b_stop.clicked.connect(self.stop)
         self.b_out.hide()
         self.b_back.hide()
+        row.addWidget(copy_button(self.text.toPlainText))
         row.addStretch()
         for b in (self.b_stop, self.b_back, self.b_out):
             row.addWidget(b)

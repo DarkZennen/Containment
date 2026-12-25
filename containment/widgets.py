@@ -188,3 +188,18 @@ class FlowLayout(QLayout):
             x += hint.width() + self._gap
             line = max(line, hint.height())
         return y + line - r.y()
+
+
+def copy_button(get_text, label_text="Copy"):
+    """A button that copies text to the clipboard and briefly says so."""
+    from PySide6.QtWidgets import QApplication, QPushButton
+    from PySide6.QtCore import QTimer
+    b = QPushButton(label_text)
+    b.setAutoDefault(False)
+
+    def go():
+        QApplication.clipboard().setText(get_text())
+        b.setText("Copied")
+        QTimer.singleShot(1500, lambda: b.setText(label_text))
+    b.clicked.connect(go)
+    return b
