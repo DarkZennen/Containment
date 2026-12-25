@@ -1,8 +1,8 @@
 {
-  "version": "0.6.1",
-  "notes": "### Fixed\n- The server crash finder missed crashes when the game panel restarted the crashed server by itself, because the game moves its old log aside when it starts again. It now also checks those older logs, the server's crash reports, and whether the panel restarted the server.\n- The crash finder waits 3 minutes after the server finishes starting before calling a round fine, instead of 75 seconds.\n- Containment couldn't be closed while it was busy sending mods to a server, or while the crash finder was running. It now asks whether to quit or stop instead.\n\n### New\n- **Join each round:** if your server only crashes once someone joins, choose *Start, I'll join each round*. After each restart, join the server, then press *It crashed* or *It works*. A crash Containment sees by itself still counts.",
+  "version": "0.6.2",
+  "notes": "### Fixed\n- The server crash finder's window couldn't be closed, not even after it finished, which also kept Containment from quitting.",
   "file": "Containment-x86_64.AppImage",
-  "size": 72808952,
-  "sha256": "b77f6fa1a25aa4fc00dc43bc24d5944aded8980bdcdc912e5a4f00f4395909bb",
-  "commit": "919f2862a3aa226a57054c459e1077afe7b66634"
+  "size": 72813048,
+  "sha256": "36be1dcaf6e4f87baa6324c7d4b9a19ff3012a84aee3ef2202aa4e7c7e326db1",
+  "commit": "61325e2902ab8c086524325273f4ed7192d041d2"
 }
