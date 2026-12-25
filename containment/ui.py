@@ -13,7 +13,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QSize, QSocketNotifier, QStandardPaths, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QKeySequence, QPalette, QShortcut
-from PySide6.QtWidgets import (QApplication, QSizePolicy, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+from PySide6.QtWidgets import (QScrollArea, QApplication, QSizePolicy, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
                                QButtonGroup, QCheckBox, QComboBox, QInputDialog, QSplitter, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
@@ -391,8 +391,20 @@ class Window(QWidget):
 
         side = QFrame()
         side.setObjectName("panel")
-        sv = QVBoxLayout(side)
-        sv.setContentsMargins(18, 16, 18, 16)
+        sl = QVBoxLayout(side)
+        sl.setContentsMargins(1, 1, 1, 1)
+        # Everything scrolls together when it doesn't fit, so text is never squeezed or cut off.
+        d_scroll = QScrollArea()
+        d_scroll.setWidgetResizable(True)
+        d_scroll.setFrameShape(QFrame.NoFrame)
+        d_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        d_scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        inner = QWidget()
+        d_scroll.setWidget(inner)
+        sl.addWidget(d_scroll)
+        self.d_scroll = d_scroll
+        sv = QVBoxLayout(inner)
+        sv.setContentsMargins(17, 15, 17, 15)
         sv.setSpacing(9)
         self.d_name = QLabel()
         self.d_name.setObjectName("h2")
@@ -465,7 +477,7 @@ class Window(QWidget):
         # Text keeps its full height; the file list gives way instead.
         self.d_info.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
         self.d_name.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
-        self.d_files.setMinimumHeight(60)
+        self.d_files.setMinimumHeight(90)
         self.side = side
         split.addWidget(side)
         split.setSizes([620, 400])

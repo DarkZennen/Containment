@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.3
+
+### Fixed
+- A mod's details could be squeezed and cut off at the top and bottom when it had a lot to say. The details panel now scrolls instead.
+
 ## 0.6.2
 
 ### Fixed
