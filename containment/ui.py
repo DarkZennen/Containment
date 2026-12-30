@@ -1219,11 +1219,12 @@ class Window(QWidget):
         v = QVBoxLayout(d)
         v.setContentsMargins(22, 20, 22, 18)
         v.setSpacing(10)
-        t = QLabel(f"“{self.m.profile}” has {len(data['mods'])} mods. Save it as a file a friend can import into "
+        n = len(data['mods'])
+        t = QLabel(f"“{self.m.profile}” has {n} mod{'' if n == 1 else 's'}. Save it as a file a friend can import into "
                    "Containment, or copy a list with Nexus links to paste in Discord.\n\n"
                    "A plain list makes your friend download each mod from Nexus, which only happens by itself with "
                    "Nexus Premium. To skip that, save it with the mod files included: one bigger file they import "
-                   "and they're done.")
+                   "and they're done. Settings you changed in your mods come along too.")
         t.setWordWrap(True)
         v.addWidget(t)
         box = QPlainTextEdit(share.as_text(data))
@@ -1232,9 +1233,19 @@ class Window(QWidget):
         v.addWidget(box)
         row = QHBoxLayout()
         cp, sv, cl = QPushButton("Copy text"), QPushButton("Save list…"), QPushButton("Close")
-        size = share.pack_size(self.m, self.m.profile)
-        pk = QPushButton(f"Save with mod files ({size_text(size)})…")
+        n_off = len(self.m.mods) - len(self.m.profiles[self.m.profile]["mods"])
+        with_off = QCheckBox(f"Include the {n_off} mod{'s' if n_off != 1 else ''} switched off in this profile "
+                             "(they arrive switched off)")
+        with_off.setVisible(n_off > 0)
+        v.addWidget(with_off)
+        pk = QPushButton()
         pk.setObjectName("primary")
+
+        def size_label():
+            size = share.pack_size(self.m, self.m.profile, with_off.isChecked())
+            pk.setText(f"Save with mod files ({size_text(size)})…")
+        size_label()
+        with_off.toggled.connect(size_label)
         note = QLabel("Mod authors set their own sharing rules. Send packs to friends you play with; don't upload them "
                       "to other sites.")
         note.setObjectName("small")
@@ -1260,8 +1271,8 @@ class Window(QWidget):
             if not f.lower().endswith(".zip"):
                 f += ".zip"
             d.accept()
-            prof = self.m.profile
-            self.background(lambda prog: share.save_pack(self.m, prof, Path(f), prog),
+            prof, inc = self.m.profile, with_off.isChecked()
+            self.background(lambda prog: share.save_pack(self.m, prof, Path(f), prog, inc),
                             lambda _r: self.say(f"Saved the mod pack to {f}. Send it to your friend; they choose "
                                                 "Import a mod list and pick it."),
                             self.error, self._pack_progress)

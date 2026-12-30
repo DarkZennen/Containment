@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1
+
+### New
+- **Mod packs carry your mod settings.** Settings files you changed in UE4SS mods (by hand or in the config editor) go into the pack, and your friend's copy starts with them. Their download stays untouched, so they can still change the settings themselves.
+- **Include switched-off mods.** A tick box in *Share this profile* adds the mods switched off in that profile; they arrive installed and switched off, like yours.
+
 ## 0.7.0
 
 ### New

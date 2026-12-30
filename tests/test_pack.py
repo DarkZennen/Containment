@@ -85,3 +85,61 @@ def test_zip_that_isnt_a_pack(env):
     z = T.mkzip(env.tmp / "random.zip", {"a.txt": "x"})
     with pytest.raises(Problem, match="not a Containment mod pack"):
         share.load(z)
+
+
+def test_pack_carries_changed_settings(env):
+    a, b, c = T.three(env); m = env.m
+    m.set_enabled(b, True)
+    cfg = env.g / "Binaries/Win64/ue4ss/Mods/B/config.lua"
+    cfg.write_text("speed = 10")                      # edited by hand or in the config editor
+    (cfg.parent / "Scripts/state.json").write_text("{}")  # a file the mod made itself
+    pack = env.tmp / "p.zip"
+    share.save_pack(m, "Default", pack)
+    assert "mods/" + b.id + "/settings/Binaries/Win64/ue4ss/Mods/B/config.lua" in zipfile.ZipFile(pack).namelist()
+    assert cfg.read_text() == "speed = 10"            # saving didn't touch the game folder
+    m.set_enabled(b, False)
+
+    f = friend(env)
+    p = share.plan(f, share.load(pack))
+    assert p.packed[0]["settings"]
+    assert share.unpack(f, p) == []
+    f.switch_profile(share.apply(f, p, "Will's"))
+    assert cfg.read_text() == "speed = 10"
+    assert (cfg.parent / "Scripts/main.lua").read_text() == "b"   # the mod's own files still from the download
+    # The download in the friend's library is untouched; only the settings are theirs to change.
+    bravo = next(x for x in f.mods if x.name == "Bravo")
+    assert (f.library / bravo.id / "files/B/config.lua").read_text() == "c"
+
+
+def test_settings_of_mod_switched_off(env):
+    a, b, c = T.three(env); m = env.m
+    m.set_enabled(b, True)
+    (env.g / "Binaries/Win64/ue4ss/Mods/B/config.lua").write_text("kept")
+    m.set_enabled(b, False)                           # the edit is saved when it's switched off
+    pack = env.tmp / "p.zip"
+    share.save_pack(m, "Default", pack, include_off=True)
+    f = friend(env)
+    p = share.plan(f, share.load(pack))
+    share.unpack(f, p)
+    bravo = next(x for x in f.mods if x.name == "Bravo")
+    f.set_enabled(bravo, True)
+    assert (env.g / "Binaries/Win64/ue4ss/Mods/B/config.lua").read_text() == "kept"
+
+
+def test_switched_off_mods_come_along_switched_off(env):
+    a, b, c = T.three(env); m = env.m
+    m.set_enabled(a, True)                            # b and c are off
+    pack = env.tmp / "p.zip"
+    assert share.pack_size(m, "Default", True) > share.pack_size(m, "Default")
+    share.save_pack(m, "Default", pack, include_off=True)
+    m.set_enabled(a, False)
+    f = friend(env)
+    p = share.plan(f, share.load(pack))
+    assert len(p.packed) == 3
+    assert share.unpack(f, p) == [] and len(p.have) == 1 and len(p.added_off) == 2
+    f.switch_profile(share.apply(f, p, "Will's"))
+    on = {x.name for x in f.mods if x.enabled}
+    assert on == {"Alpha"} and {x.name for x in f.mods} == {"Alpha", "Bravo", "C"}
+    # Without the tick box, switched-off mods stay out.
+    share.save_pack(m, "Default", pack)
+    assert len(share.load(pack)["mods"]) == 0 or all(not x["off"] for x in share.load(pack)["mods"])

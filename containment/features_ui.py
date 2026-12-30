@@ -45,9 +45,12 @@ class ImportDialog(FitDialog):
         v.setSpacing(9)
         v.addWidget(label(f"“{plan.name}”", "h2"))
         total = len(plan.have) + len(plan.get) + len(plan.manual) + len(plan.packed)
+        if n_off := sum(1 for x in plan.packed if x.get("off")):
+            total -= n_off
         parts = [f"{len(plan.have)} you already have"]
         if plan.packed:
-            parts.append(f"{len(plan.packed)} included in the pack")
+            n_on = len(plan.packed) - n_off
+            parts.append(f"{n_on} included in the pack" + (f" (plus {n_off} switched off)" if n_off else ""))
         if plan.get:
             parts.append(f"{len(plan.get)} to get from Nexus")
         if plan.manual:
@@ -56,6 +59,7 @@ class ImportDialog(FitDialog):
         body = []
         body += [f"✓ {x.name}" for x in plan.have]
         body += [f"+ {x['name']}" + (f" v{x['version']}" if x["version"] else "") + " — in the pack"
+                 + (", switched off" if x.get("off") else "") + (", with their settings" if x.get("settings") else "")
                  for x in plan.packed]
         body += [f"↓ {x['name']}" + (f" v{x['version']}" if x["version"] else "") for x in plan.get]
         body += [f"✗ {x['name']} — not from Nexus; ask whoever shared the list for it" for x in plan.manual]

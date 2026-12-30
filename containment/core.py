@@ -502,6 +502,25 @@ class Manager:
                     break
         return d
 
+    def edits(self, m: Mod, profile: str, into: Path) -> bool:
+        """Copy the settings files the user changed in a UE4SS mod for `profile` into `into`
+        (laid out like the game folder). Returns whether there were any."""
+        if profile == self.profile and m.dirs:
+            self._save_edits(m, into)          # the live files in the game folder
+        else:
+            ov = self._dir(m) / "overlays" / _slug(profile)
+            for start in (ov, self._dir(m) / "overlay", self._dir(m) / "overlays" / "_shared"):
+                if start.is_dir():
+                    shutil.copytree(start, into)
+                    break
+        return into.is_dir() and any(_walk(into))
+
+    def take_edits(self, m: Mod, src: Path):
+        """Use these settings files as where every profile starts for this mod."""
+        d = self._dir(m) / "overlays" / "_shared"
+        shutil.rmtree(d, ignore_errors=True)
+        shutil.copytree(src, d)
+
     def _new_id(self, name: str) -> str:
         base, i = _slug(name), 1
         mid = base

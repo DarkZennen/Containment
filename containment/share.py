@@ -27,30 +27,49 @@ def export(m: Manager, profile: str) -> dict:
             + [dict(w, missing=True) for w in m.profiles[profile].get("wanted", [])]}
 
 
-def pack_size(m: Manager, profile: str) -> int:
-    ids = set(m.profiles[profile]["mods"])
+def _pack_mods(m: Manager, profile: str, include_off: bool) -> list:
+    ids = m.profiles[profile]["mods"]
+    return [x for x in m.mods if x.id in ids] + ([x for x in m.mods if x.id not in ids] if include_off else [])
+
+
+def pack_size(m: Manager, profile: str, include_off: bool = False) -> int:
+    ids = {x.id for x in _pack_mods(m, profile, include_off)}
     return sum(f.stat().st_size for x in m.mods if x.id in ids
                for f in (m.library / x.id / "files").rglob("*") if f.is_file())
 
 
-def save_pack(m: Manager, profile: str, path: Path, progress=lambda done, total: None):
-    """Save the list together with every mod's files, for friends without Nexus Premium."""
+def save_pack(m: Manager, profile: str, path: Path, progress=lambda done, total: None, include_off: bool = False):
+    """Save the list together with every mod's files and changed settings, for friends without Nexus Premium.
+    With `include_off`, mods switched off in this profile come along too, still switched off."""
     data = export(m, profile)
-    ids = m.profiles[profile]["mods"]
-    mods = [x for x in m.mods if x.id in ids]
-    off = m.profiles[profile].get("parts_off", {})
-    for entry, mod in zip(data["mods"], mods):
-        entry.update(pack=f"mods/{mod.id}", uploaded=mod.uploaded, side=mod.side, parts_off=off.get(mod.id, []))
+    on = m.profiles[profile]["mods"]
+    mods = _pack_mods(m, profile, include_off)
+    off_parts = m.profiles[profile].get("parts_off", {})
+    n_on = sum(1 for x in mods if x.id in on)
+    switched_on, wanted = data["mods"][:n_on], data["mods"][n_on:]   # export lists the mods on, then missing ones
+    switched_off = [{"name": x.name, "nexus_id": x.nexus_id, "file_id": x.file_id, "file_name": x.file_name,
+                     "version": x.version, "kind": x.kind, "off": True} for x in mods[n_on:]]
+    entries = switched_on + switched_off
+    data["mods"] = entries + wanted
     tmp = path.with_name(path.name + ".part")
     try:
-        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
-            z.writestr(LIST, json.dumps(data, indent=1))
-            for i, mod in enumerate(mods):
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z, \
+                tempfile.TemporaryDirectory(dir=m.data, prefix="pack-") as t:
+            for i, (entry, mod) in enumerate(zip(entries, mods)):
                 progress(i, len(mods))
+                entry.update(pack=f"mods/{mod.id}", uploaded=mod.uploaded, side=mod.side,
+                             parts_off=off_parts.get(mod.id, []))
                 root = m.library / mod.id / "files"
                 for f in sorted(root.rglob("*")):
                     if f.is_file() and not f.is_symlink():
                         z.write(f, f"mods/{mod.id}/files/{f.relative_to(root).as_posix()}")
+                ed = Path(t) / mod.id
+                if m.edits(mod, profile, ed):
+                    entry["settings"] = True
+                    for f in sorted(ed.rglob("*")):
+                        if f.is_file() and not f.is_symlink():
+                            z.write(f, f"mods/{mod.id}/settings/{f.relative_to(ed).as_posix()}")
+            z.writestr(LIST, json.dumps(data, indent=1))
         tmp.replace(path)
     except OSError as e:
         tmp.unlink(missing_ok=True)
@@ -83,6 +102,7 @@ class Plan:
     packed: list[dict] = field(default_factory=list)     # files included in the pack
     pack: Path | None = None
     parts_off: dict = field(default_factory=dict)       # mod id -> parts the sender had off
+    added_off: list = field(default_factory=list)       # added from the pack, switched off like the sender's
 
 
 def load(path: Path) -> dict:
@@ -113,7 +133,7 @@ def load(path: Path) -> dict:
                           "uploaded": int(x["uploaded"]) if str(x.get("uploaded", "")).isdigit() else 0,
                           "side": x.get("side") if x.get("side") in ("client", "server", "both") else "",
                           "parts_off": [str(k)[:300] for k in x.get("parts_off") or [] if isinstance(k, str)][:200],
-                          "pack": ""})
+                          "pack": "", "off": bool(x.get("off")), "settings": bool(x.get("settings"))})
             folder = str(x.get("pack") or "")
             if pack and _safe_folder(folder) and any(n.startswith(folder + "/") for n in names):
                 clean[-1]["pack"] = folder
@@ -140,6 +160,10 @@ def match(m: Manager, x: dict) -> Mod | None:
 def plan(m: Manager, data: dict) -> Plan:
     p = Plan(data["name"], pack=data.get("pack"))
     for x in data["mods"]:
+        if x.get("off"):          # switched off for the sender: add it from the pack, but leave it off
+            if x.get("pack") and not match(m, x):
+                p.packed.append(x)
+            continue
         if mod := match(m, x):
             p.have.append(mod)
         elif x.get("pack"):
@@ -160,21 +184,24 @@ def unpack(m: Manager, p: Plan, progress=lambda done, total: None) -> list[str]:
         root = Path(t).resolve()
         for i, x in enumerate(list(p.packed)):
             progress(i, len(p.packed))
-            prefix = x["pack"] + "/files/"
             dest = root / x["pack"]
             try:
-                for info in z.infolist():
-                    if not info.filename.startswith(prefix) or info.is_dir():
-                        continue
-                    rel = info.filename[len(prefix):]
-                    target = (dest / "files" / rel).resolve()
-                    if root not in target.parents or ".." in rel.split("/"):
-                        raise Problem(f"{x['name']} has a file with an unsafe name in the pack.")
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    with z.open(info) as src, open(target, "wb") as out:
-                        shutil.copyfileobj(src, out)
+                for sub in ("files", "settings"):
+                    prefix = f"{x['pack']}/{sub}/"
+                    for info in z.infolist():
+                        if not info.filename.startswith(prefix) or info.is_dir():
+                            continue
+                        rel = info.filename[len(prefix):]
+                        target = (dest / sub / rel).resolve()
+                        if root not in target.parents or ".." in rel.split("/"):
+                            raise Problem(f"{x['name']} has a file with an unsafe name in the pack.")
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        with z.open(info) as src, open(target, "wb") as out:
+                            shutil.copyfileobj(src, out)
                 mod = m.add_packed(dest / "files", x)
-                p.have.append(mod)
+                if (dest / "settings").is_dir():
+                    m.take_edits(mod, dest / "settings")
+                (p.added_off if x.get("off") else p.have).append(mod)
                 p.packed.remove(x)
                 if x.get("parts_off"):
                     p.parts_off[mod.id] = x["parts_off"]
