@@ -366,6 +366,33 @@ class Manager:
         self._fulfil(m)
         return m
 
+    def add_packed(self, files: Path, info: dict) -> Mod:
+        """Add a mod from a shared mod pack: `files` is its library folder as the sender had it,
+        and `info` what their list said about it (name, Nexus link, version)."""
+        name = info.get("name") or "Mod"
+        with tempfile.TemporaryDirectory(dir=self.data, prefix="import-") as t:
+            staged = Path(t) / "files"
+            shutil.copytree(files, staged, symlinks=True)
+            _sanitise(staged)
+            if not _walk(staged):
+                raise Problem(f"{name} has no files in the pack.")
+            if any(f.name.lower() == "ue4ss.dll" for f in _walk(staged)):
+                raise Problem(f"{name} in the pack is UE4SS itself; install UE4SS from Containment instead.")
+            plan, _, kind = analyse(staged, name)
+            m = Mod(id=self._new_id(name), name=name, version=info.get("version", ""),
+                    nexus_id=info.get("nexus_id", ""), file_id=info.get("file_id", 0),
+                    file_name=info.get("file_name", ""), uploaded=info.get("uploaded", 0),
+                    source="mod pack", kind=kind, added=time.time(), side=info.get("side", ""),
+                    native=any(f.suffix.lower() in (".dll", ".exe") for f, _ in plan))
+            d = self._dir(m)
+            d.mkdir()
+            os.rename(staged, d / "files")
+        self.mods.append(m)
+        self.mods.sort(key=lambda x: x.name.lower())
+        self.save()
+        log.info("Added %s (%s) from a mod pack", m.name, m.kind)
+        return m
+
     # ---- profiles
     def _fulfil(self, m: Mod):
         """A mod a shared list asked for has arrived: put it in that profile,

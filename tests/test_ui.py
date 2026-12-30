@@ -161,3 +161,34 @@ def test_log_copy_button(env, app, monkeypatch):
     w.text_dialog("UE4SS log", "line one\nline two")
     assert seen["copied"] == "line one\nline two"
     w.close()
+
+
+def test_import_mod_pack_from_window(env, app, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QFileDialog
+    from containment.ui import Window
+    from containment import features_ui as F, share
+    from containment.core import Manager
+    import test_features as T
+    a, b, c = T.three(env)
+    for x in (a, b):
+        env.m.set_enabled(x, True)
+    pack = tmp_path / "Default.containment.zip"
+    share.save_pack(env.m, "Default", pack)
+    for x in (a, b):  # the two pretend PCs share one game folder
+        env.m.set_enabled(x, False)
+    f = Manager(tmp_path / "friend", env.home)
+    w = Window(f); w.show()
+    said = []
+    monkeypatch.setattr(w, "error", lambda t: said.append(("error", t)))
+    monkeypatch.setattr(w, "say", lambda t: said.append(("say", t)))
+    monkeypatch.setattr(w, "ask", lambda *a, **k: said.append(("ask", a[:2])) or False)
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **k: (str(pack), ""))
+    monkeypatch.setattr(F.ImportDialog, "exec", lambda self: 1)  # accepts the suggested name
+    w.import_list()
+    for _ in range(200):
+        app.processEvents(); time.sleep(0.02)
+        if len(f.mods) == 2 and all(x.enabled for x in f.mods) and any("Switched" in str(t) for _, t in said):
+            break
+    assert {x.name for x in f.mods} == {"Alpha", "Bravo"} and all(x.enabled for x in f.mods), said
+    assert f.profile == "Default (shared)" and f.profiles["Default"]["mods"] == []  # their own profile untouched
+    w.close()

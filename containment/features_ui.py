@@ -44,11 +44,19 @@ class ImportDialog(FitDialog):
         v.setContentsMargins(22, 20, 22, 18)
         v.setSpacing(9)
         v.addWidget(label(f"“{plan.name}”", "h2"))
-        total = len(plan.have) + len(plan.get) + len(plan.manual)
-        v.addWidget(label(f"{total} mods: {len(plan.have)} you already have, {len(plan.get)} to get from Nexus"
-                          + (f", {len(plan.manual)} not on Nexus." if plan.manual else "."), "dim"))
+        total = len(plan.have) + len(plan.get) + len(plan.manual) + len(plan.packed)
+        parts = [f"{len(plan.have)} you already have"]
+        if plan.packed:
+            parts.append(f"{len(plan.packed)} included in the pack")
+        if plan.get:
+            parts.append(f"{len(plan.get)} to get from Nexus")
+        if plan.manual:
+            parts.append(f"{len(plan.manual)} not on Nexus")
+        v.addWidget(label(f"{total} mods: " + ", ".join(parts) + ".", "dim"))
         body = []
         body += [f"✓ {x.name}" for x in plan.have]
+        body += [f"+ {x['name']}" + (f" v{x['version']}" if x["version"] else "") + " — in the pack"
+                 for x in plan.packed]
         body += [f"↓ {x['name']}" + (f" v{x['version']}" if x["version"] else "") for x in plan.get]
         body += [f"✗ {x['name']} — not from Nexus; ask whoever shared the list for it" for x in plan.manual]
         box = QPlainTextEdit("\n".join(body))
@@ -57,7 +65,12 @@ class ImportDialog(FitDialog):
         v.addWidget(box)
         row = QHBoxLayout()
         row.addWidget(QLabel("Profile name"))
-        self.name = QLineEdit(plan.name)
+        # Don't offer to overwrite one of your own profiles by accident.
+        name, i = plan.name, 1
+        while name in win.m.profiles:
+            i += 1
+            name = f"{plan.name} (shared)" if i == 2 else f"{plan.name} (shared {i - 1})"
+        self.name = QLineEdit(name)
         row.addWidget(self.name, 1)
         v.addLayout(row)
         how = ("Downloads start right here." if win.nx.premium and win.nx.key else
@@ -65,7 +78,12 @@ class ImportDialog(FitDialog):
         v.addWidget(label("Containment makes a profile from this list and switches to it. Your current profile isn't "
                           f"changed. {how if plan.get else ''}", "small"))
         row = QHBoxLayout()
-        cancel, go = QPushButton("Cancel"), QPushButton("Make the profile" + (f" and get {len(plan.get)}" if plan.get else ""))
+        go_text = "Make the profile"
+        if plan.packed:
+            go_text += f" and add {len(plan.packed)}"
+        if plan.get:
+            go_text += f" and get {len(plan.get)}"
+        cancel, go = QPushButton("Cancel"), QPushButton(go_text)
         go.setObjectName("primary")
         cancel.clicked.connect(self.reject)
         go.clicked.connect(self.accept)

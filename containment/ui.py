@@ -22,7 +22,7 @@ from .browse import AccountDialog, BrowsePage
 from .review import ReviewDialog
 from . import backups, bisect, profiles, share, sides, updater
 from .update_ui import UpdateDialog, WhatsNewDialog
-from .features_ui import BackupsDialog, ConfigDialog, ImportDialog, LinkDialog, ServersDialog
+from .features_ui import size_text, BackupsDialog, ConfigDialog, ImportDialog, LinkDialog, ServersDialog
 from .sessions import Tracker
 from .sessions_ui import SessionsDialog
 from .logs import log, setup as setup_logging
@@ -1220,7 +1220,10 @@ class Window(QWidget):
         v.setContentsMargins(22, 20, 22, 18)
         v.setSpacing(10)
         t = QLabel(f"“{self.m.profile}” has {len(data['mods'])} mods. Save it as a file a friend can import into "
-                   "Containment, or copy a list with Nexus links to paste in Discord.")
+                   "Containment, or copy a list with Nexus links to paste in Discord.\n\n"
+                   "A plain list makes your friend download each mod from Nexus, which only happens by itself with "
+                   "Nexus Premium. To skip that, save it with the mod files included: one bigger file they import "
+                   "and they're done.")
         t.setWordWrap(True)
         v.addWidget(t)
         box = QPlainTextEdit(share.as_text(data))
@@ -1228,8 +1231,15 @@ class Window(QWidget):
         box.setMaximumHeight(200)
         v.addWidget(box)
         row = QHBoxLayout()
-        cp, sv, cl = QPushButton("Copy text"), QPushButton("Save file…"), QPushButton("Close")
-        sv.setObjectName("primary")
+        cp, sv, cl = QPushButton("Copy text"), QPushButton("Save list…"), QPushButton("Close")
+        size = share.pack_size(self.m, self.m.profile)
+        pk = QPushButton(f"Save with mod files ({size_text(size)})…")
+        pk.setObjectName("primary")
+        note = QLabel("Mod authors set their own sharing rules. Send packs to friends you play with; don't upload them "
+                      "to other sites.")
+        note.setObjectName("small")
+        note.setWordWrap(True)
+        v.addWidget(note)
         cp.clicked.connect(lambda: (QApplication.clipboard().setText(share.as_text(data)), cp.setText("Copied")))
 
         def save():
@@ -1240,16 +1250,35 @@ class Window(QWidget):
                 self.say(f"Saved the mod list to {f}.")
                 d.accept()
         sv.clicked.connect(save)
+
+        def save_pack():
+            f, _ = QFileDialog.getSaveFileName(d, "Save mod pack",
+                                               str(Path(self._downloads()) / f"{self.m.profile}.containment.zip"),
+                                               "Containment mod packs (*.zip)")
+            if not f:
+                return
+            if not f.lower().endswith(".zip"):
+                f += ".zip"
+            d.accept()
+            prof = self.m.profile
+            self.background(lambda prog: share.save_pack(self.m, prof, Path(f), prog),
+                            lambda _r: self.say(f"Saved the mod pack to {f}. Send it to your friend; they choose "
+                                                "Import a mod list and pick it."),
+                            self.error, self._pack_progress)
+            self.say("Saving the mod pack…")
+        pk.clicked.connect(save_pack)
         cl.clicked.connect(d.reject)
         row.addWidget(cp)
         row.addStretch()
         row.addWidget(cl)
         row.addWidget(sv)
+        row.addWidget(pk)
         v.addLayout(row)
         d.exec()
 
     def import_list(self):
-        f, _ = QFileDialog.getOpenFileName(self, "Import a mod list", self._downloads(), "Containment mod lists (*.json)")
+        f, _ = QFileDialog.getOpenFileName(self, "Import a mod list", self._downloads(),
+                                           "Containment mod lists and packs (*.json *.zip)")
         if not f:
             return
         try:
@@ -1259,7 +1288,24 @@ class Window(QWidget):
         d = ImportDialog(self, plan)
         if not d.exec():
             return
-        name = share.apply(self.m, plan, d.name.text())
+        if plan.packed:
+            def unpacked(errs):
+                self.refresh()
+                if errs:
+                    self.error("Some mods couldn't be added from the pack:\n" + "\n".join(errs))
+                self._finish_import(plan, d.name.text())
+            self.say(f"Adding {len(plan.packed)} mods from the pack…")
+            return self.background(lambda prog: share.unpack(self.m, plan, prog), unpacked, self.error,
+                                   self._pack_progress)
+        self._finish_import(plan, d.name.text())
+
+    def _pack_progress(self, done, total):
+        self.bar.setRange(0, max(total, 1))
+        self.bar.setValue(done)
+        self.bar.setVisible(done < total)
+
+    def _finish_import(self, plan, name):
+        name = share.apply(self.m, plan, name)
         self.fill_profiles()
 
         def fetch():
@@ -1269,9 +1315,17 @@ class Window(QWidget):
                 else:
                     self.background(lambda _p, x=x: self.nx.file(int(x["nexus_id"]), x["file_id"]),
                                     lambda f, x=x: self.get_file(x["name"], f), self.error)
-        self.run(lambda _p: profiles.switch(self.m, name), lambda errs: (
-            self.say(f"Switched to {name}." + (f" Getting {len(plan.get)} mods from Nexus…" if plan.get else "")),
-            fetch() if plan.get else None, errs and self.error("\n".join(errs))))
+
+        def switch():
+            if self.busy:  # another change is still going; switch once it's done
+                return QTimer.singleShot(300, switch)
+            # Refreshing the profile in use: switching would do nothing, so put its mods in place directly.
+            go = (lambda _p: self.m.switch_profile(name)) if name == self.m.profile else \
+                (lambda _p: profiles.switch(self.m, name))
+            self.run(go, lambda errs: (
+                self.say(f"Switched to {name}." + (f" Getting {len(plan.get)} mods from Nexus…" if plan.get else "")),
+                fetch() if plan.get else None, errs and self.error("\n".join(errs))))
+        switch()
 
     # ---- other windows
     def configs(self, focus=""):

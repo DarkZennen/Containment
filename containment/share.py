@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import json
+import shutil
+import tempfile
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -11,6 +14,7 @@ from .logs import log
 from .steam import Problem
 
 FORMAT = 1
+LIST = "containment.json"   # the list inside a mod pack
 
 
 def export(m: Manager, profile: str) -> dict:
@@ -21,6 +25,38 @@ def export(m: Manager, profile: str) -> dict:
             "mods": [{"name": x.name, "nexus_id": x.nexus_id, "file_id": x.file_id, "file_name": x.file_name,
                       "version": x.version, "kind": x.kind} for x in mods]
             + [dict(w, missing=True) for w in m.profiles[profile].get("wanted", [])]}
+
+
+def pack_size(m: Manager, profile: str) -> int:
+    ids = set(m.profiles[profile]["mods"])
+    return sum(f.stat().st_size for x in m.mods if x.id in ids
+               for f in (m.library / x.id / "files").rglob("*") if f.is_file())
+
+
+def save_pack(m: Manager, profile: str, path: Path, progress=lambda done, total: None):
+    """Save the list together with every mod's files, for friends without Nexus Premium."""
+    data = export(m, profile)
+    ids = m.profiles[profile]["mods"]
+    mods = [x for x in m.mods if x.id in ids]
+    off = m.profiles[profile].get("parts_off", {})
+    for entry, mod in zip(data["mods"], mods):
+        entry.update(pack=f"mods/{mod.id}", uploaded=mod.uploaded, side=mod.side, parts_off=off.get(mod.id, []))
+    tmp = path.with_name(path.name + ".part")
+    try:
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+            z.writestr(LIST, json.dumps(data, indent=1))
+            for i, mod in enumerate(mods):
+                progress(i, len(mods))
+                root = m.library / mod.id / "files"
+                for f in sorted(root.rglob("*")):
+                    if f.is_file() and not f.is_symlink():
+                        z.write(f, f"mods/{mod.id}/files/{f.relative_to(root).as_posix()}")
+        tmp.replace(path)
+    except OSError as e:
+        tmp.unlink(missing_ok=True)
+        raise Problem(f"Couldn't save the mod pack: {e}") from e
+    progress(1, 1)
+    log.info("Saved mod pack %s (%d mods) to %s", profile, len(mods), path)
 
 
 def as_text(data: dict) -> str:
@@ -44,12 +80,23 @@ class Plan:
     have: list[Mod] = field(default_factory=list)        # already installed
     get: list[dict] = field(default_factory=list)        # can come from Nexus
     manual: list[dict] = field(default_factory=list)     # not on Nexus
+    packed: list[dict] = field(default_factory=list)     # files included in the pack
+    pack: Path | None = None
+    parts_off: dict = field(default_factory=dict)       # mod id -> parts the sender had off
 
 
 def load(path: Path) -> dict:
+    pack = zipfile.is_zipfile(path)
     try:
-        data = json.loads(path.read_text("utf-8"))
-    except (OSError, ValueError) as e:
+        if pack:
+            with zipfile.ZipFile(path) as z:
+                data = json.loads(z.read(LIST).decode("utf-8"))
+                names = set(z.namelist())
+        else:
+            data = json.loads(path.read_text("utf-8"))
+    except KeyError as e:
+        raise Problem(f"{path.name} is a zip file, but not a Containment mod pack.") from e
+    except (OSError, ValueError, zipfile.BadZipFile) as e:
         raise Problem(f"{path.name} isn't a mod list Containment can read.") from e
     if not isinstance(data, dict) or not isinstance(data.get("mods"), list) or "containment" not in data:
         raise Problem(f"{path.name} isn't a Containment mod list.")
@@ -62,8 +109,20 @@ def load(path: Path) -> dict:
             clean.append({"name": x["name"][:200], "nexus_id": nid if nid.isdigit() else "",
                           "file_id": int(x["file_id"]) if str(x.get("file_id", "")).isdigit() else 0,
                           "file_name": str(x.get("file_name") or "")[:200], "version": str(x.get("version") or "")[:40],
-                          "kind": str(x.get("kind") or "")[:40]})
-    return {"name": str(data.get("name") or path.stem)[:80], "mods": clean}
+                          "kind": str(x.get("kind") or "")[:40],
+                          "uploaded": int(x["uploaded"]) if str(x.get("uploaded", "")).isdigit() else 0,
+                          "side": x.get("side") if x.get("side") in ("client", "server", "both") else "",
+                          "parts_off": [str(k)[:300] for k in x.get("parts_off") or [] if isinstance(k, str)][:200],
+                          "pack": ""})
+            folder = str(x.get("pack") or "")
+            if pack and _safe_folder(folder) and any(n.startswith(folder + "/") for n in names):
+                clean[-1]["pack"] = folder
+    return {"name": str(data.get("name") or path.stem)[:80], "mods": clean, "pack": path if pack else None}
+
+
+def _safe_folder(folder: str) -> bool:
+    parts = folder.split("/")
+    return len(parts) == 2 and parts[0] == "mods" and parts[1] not in ("", ".", "..") and "\\" not in folder
 
 
 def match(m: Manager, x: dict) -> Mod | None:
@@ -79,15 +138,52 @@ def match(m: Manager, x: dict) -> Mod | None:
 
 
 def plan(m: Manager, data: dict) -> Plan:
-    p = Plan(data["name"])
+    p = Plan(data["name"], pack=data.get("pack"))
     for x in data["mods"]:
         if mod := match(m, x):
             p.have.append(mod)
+        elif x.get("pack"):
+            p.packed.append(x)
         elif x["nexus_id"] and x["file_id"]:
             p.get.append(x)
         else:
             p.manual.append(x)
     return p
+
+
+def unpack(m: Manager, p: Plan, progress=lambda done, total: None) -> list[str]:
+    """Add the mods whose files came in the pack. Returns problems; added mods join `p.have`."""
+    errs = []
+    if not p.packed or not p.pack:
+        return errs
+    with tempfile.TemporaryDirectory(dir=m.data, prefix="pack-") as t, zipfile.ZipFile(p.pack) as z:
+        root = Path(t).resolve()
+        for i, x in enumerate(list(p.packed)):
+            progress(i, len(p.packed))
+            prefix = x["pack"] + "/files/"
+            dest = root / x["pack"]
+            try:
+                for info in z.infolist():
+                    if not info.filename.startswith(prefix) or info.is_dir():
+                        continue
+                    rel = info.filename[len(prefix):]
+                    target = (dest / "files" / rel).resolve()
+                    if root not in target.parents or ".." in rel.split("/"):
+                        raise Problem(f"{x['name']} has a file with an unsafe name in the pack.")
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with z.open(info) as src, open(target, "wb") as out:
+                        shutil.copyfileobj(src, out)
+                mod = m.add_packed(dest / "files", x)
+                p.have.append(mod)
+                p.packed.remove(x)
+                if x.get("parts_off"):
+                    p.parts_off[mod.id] = x["parts_off"]
+            except (Problem, OSError, zipfile.BadZipFile) as e:
+                errs.append(f"{x['name']}: {e}")
+            finally:
+                shutil.rmtree(dest, ignore_errors=True)
+    progress(1, 1)
+    return errs
 
 
 def apply(m: Manager, p: Plan, name: str) -> str:
@@ -96,6 +192,8 @@ def apply(m: Manager, p: Plan, name: str) -> str:
     wanted = [{"nexus_id": x["nexus_id"], "file_id": x["file_id"], "file_name": x["file_name"], "name": x["name"]}
               for x in p.get]
     m.profiles[name] = {"mods": [x.id for x in p.have], "wanted": wanted}
+    if p.parts_off:
+        m.profiles[name]["parts_off"] = {k: v for k, v in p.parts_off.items() if k in m.profiles[name]["mods"]}
     m.save()
     log.info("Imported mod list as profile %s: %d installed, %d to get, %d not on Nexus",
              name, len(p.have), len(p.get), len(p.manual))

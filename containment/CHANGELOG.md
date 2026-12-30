@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0
+
+### New
+- **Mod packs: share a profile with the mod files included.** In *Share this profile*, choose *Save with mod files…* to save one .zip with every mod in the profile. Your friend picks it in *Import a mod list* and the mods are added straight away, so they don't need a Nexus account or Premium. Nexus links come along, so update checks still work, and mod parts you switched off stay off.
+- Mod authors set their own sharing rules, so send packs to friends you play with rather than uploading them anywhere.
+
+### Fixed
+- Importing a mod list with the same name as one of your profiles (often “Default”) replaced that profile's mods and then didn't switch any of them on. Containment now suggests a new name like “Default (shared)”.
+
 ## 0.6.4
 
 ### New
