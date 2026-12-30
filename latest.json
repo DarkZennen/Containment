@@ -1,8 +1,8 @@
 {
-  "version": "0.6.4",
-  "notes": "### New\n- **Copy buttons on logs:** the UE4SS log window has *Copy all*, game sessions and crash reports have *Copy report*, and the server crash finder has *Copy*, so you can paste them anywhere.",
+  "version": "0.7.0",
+  "notes": "### New\n- **Mod packs: share a profile with the mod files included.** In *Share this profile*, choose *Save with mod files\u2026* to save one .zip with every mod in the profile. Your friend picks it in *Import a mod list* and the mods are added straight away, so they don't need a Nexus account or Premium. Nexus links come along, so update checks still work, and mod parts you switched off stay off.\n- Mod authors set their own sharing rules, so send packs to friends you play with rather than uploading them anywhere.\n\n### Fixed\n- Importing a mod list with the same name as one of your profiles (often \u201cDefault\u201d) replaced that profile's mods and then didn't switch any of them on. Containment now suggests a new name like \u201cDefault (shared)\u201d.",
   "file": "Containment-x86_64.AppImage",
-  "size": 72813048,
-  "sha256": "06a38defcc6c144c3a41ac5c00a68e8a9ad6ee95b1be40294d9b11ad4999554d",
-  "commit": "172618f07e1338d05bbeb9b67e75c9a54f1a0027"
+  "size": 72821240,
+  "sha256": "fd3894fc5395675b22201d6774997febfb20a3b6cfbdcda048d10ed86484a614",
+  "commit": "d73afee06a8002aba1c1faa7f834a01f012773a4"
 }
