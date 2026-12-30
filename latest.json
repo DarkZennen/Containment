@@ -1,8 +1,8 @@
 {
-  "version": "0.7.0",
-  "notes": "### New\n- **Mod packs: share a profile with the mod files included.** In *Share this profile*, choose *Save with mod files\u2026* to save one .zip with every mod in the profile. Your friend picks it in *Import a mod list* and the mods are added straight away, so they don't need a Nexus account or Premium. Nexus links come along, so update checks still work, and mod parts you switched off stay off.\n- Mod authors set their own sharing rules, so send packs to friends you play with rather than uploading them anywhere.\n\n### Fixed\n- Importing a mod list with the same name as one of your profiles (often \u201cDefault\u201d) replaced that profile's mods and then didn't switch any of them on. Containment now suggests a new name like \u201cDefault (shared)\u201d.",
+  "version": "0.7.1",
+  "notes": "### New\n- **Mod packs carry your mod settings.** Settings files you changed in UE4SS mods (by hand or in the config editor) go into the pack, and your friend's copy starts with them. Their download stays untouched, so they can still change the settings themselves.\n- **Include switched-off mods.** A tick box in *Share this profile* adds the mods switched off in that profile; they arrive installed and switched off, like yours.",
   "file": "Containment-x86_64.AppImage",
-  "size": 72821240,
-  "sha256": "fd3894fc5395675b22201d6774997febfb20a3b6cfbdcda048d10ed86484a614",
-  "commit": "d73afee06a8002aba1c1faa7f834a01f012773a4"
+  "size": 72825336,
+  "sha256": "0bae82a4d27c6560ed4efff8b1476f5bade0f3d05f06ac345e00b00922be5968",
+  "commit": "98a6c7724a6a61939ce2e003a36517d0bb762e7d"
 }
